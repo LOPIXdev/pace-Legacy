@@ -46,6 +46,29 @@ def get_block_text(block: dict) -> str:
     rich_text = block_data.get("rich_text", []) if isinstance(block_data, dict) else []
     return "".join([rt.get("plain_text", "") for rt in rich_text])
 
+def flexible_match(keywords: list, text: str) -> bool:
+    """
+    Rakamlı sorguları (Örn: '3. hafta', '3 hafta', '3.') Notion'daki 
+    liste/madde formatlarıyla (3 -, 3., 3), 3:, Hafta 3) esnek eşleştirir.
+    """
+    text_lower = text.lower()
+    for kw in keywords:
+        kw_lower = kw.lower().strip()
+        # 1. Birebir düz eşleşme
+        if kw_lower in text_lower:
+            return True
+            
+        # 2. Rakam içeren ('hafta' vb) esnek regex eşleşmesi
+        match = re.search(r'\b(\d+)\b', kw_lower)
+        if match:
+            num = match.group(1)
+            # Rakamın yanında " -", ".", ")", ":" veya "hafta" kelimesi aranır
+            pattern = rf"\b{num}\s*([.\-):]|hafta|bölüm|bolum)\b|\b(hafta|bölüm|bolum)\s*{num}\b"
+            if re.search(pattern, text_lower):
+                return True
+                
+    return False
+
 def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
     if not notion or depth > max_depth:
         return ""
@@ -124,7 +147,9 @@ def search_hierarchy_and_fetch_target(page_id: str, query_keywords: list, depth:
         has_children = block.get("has_children", False)
         block_type = block.get("type", "")
         
-        matches_exact = any(kw in block_text for kw in keywords)
+        # Regex tabanlı esnek eşleştirme fonksiyonunu kullanıyoruz
+        matches_exact = flexible_match(keywords, block_text)
+        
         is_container = any(cw in block_text for cw in CONTAINER_KEYWORDS)
         is_main_node = (depth <= 2) and block_type in ["toggle", "heading_1", "heading_2", "heading_3", "column_list", "column"]
         
@@ -134,16 +159,11 @@ def search_hierarchy_and_fetch_target(page_id: str, query_keywords: list, depth:
             deeper_content = search_hierarchy_and_fetch_target(block.get("id"), query_keywords, depth + 1)
             
             if deeper_content:
-                # Alt dallarda (T2/T3) hedef bulundu
                 matching_content.append(f"### {get_block_text(block)}\n{deeper_content}")
             elif matches_exact:
                 # Alt dallarda hedef YOK ama BU BLOK tam olarak kullanıcının aradığı terimi içeriyor
-                # Kapsayıcı veya kök düğüm bahanesiyle girmedik, kelime eşleştiği için girdik.
-                # Nokta atışı deep fetch:
                 full_content = get_page_content(block.get("id"), depth=0, max_depth=10)
                 matching_content.append(f"### {get_block_text(block)}\n{full_content}")
-            # NOT: Sadece container olduğu için (is_container veya is_main_node) girdiysek ve
-            # alt dallarda hedef bulamadıysak, matching_content'e hiçbir şey eklemiyoruz (başarılı Pruning).
                 
         elif matches_exact and not has_children:
             matching_content.append(get_block_text(block))
