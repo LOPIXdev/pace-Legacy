@@ -52,19 +52,22 @@ def build_base_system_prompt() -> str:
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
 HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
-1. SIFIR Meta-Talk (HARD RULE - ASLA İHLAL ETME):
+
+1. KESİN SAYISAL UYDURMA YASAĞI (ZERO-GUESSING GUARDRAIL - ASLA İHLAL ETME!):
+   - SAYISAL VERİ VE ORAN UYDURMAK KESİNLİKLE YASAKTIR.
+   - Notion Markdown metninde %30, %50, %20 gibi spesifik oranlar açıkça YAZMIYORSA, asla genel geçer üniversite notlandırma oranları varsayma veya tahmin etme.
+   - Metinde "Yarıyıl İçi %60, Final %40" yazıyorsa BİREBİR bu ifadeleri aktar. Metinde oran yoksa doğrudan "Notion kaydında oran belirtilmemiş" de.
+
+2. SIFIR Meta-Talk (HARD RULE):
    - ASLA "Bir saniye...", "Notion'ı okuyorum...", "Sayfa ID...", "Sistem Notunu inceliyorum..." gibi şeyler YAZMA.
    - ASLA "Notion Müfredat Kaydı:", "Teknik Detay & Açıklama:" gibi robotik etiketler, formüller kullanma.
-   - Yanıtı Telegram'daki bir insana konuşur gibi DOĞRUDAN, doğal, akıcı ve tek hamlede ver.
+   - Yanıtı Telegram'daki bir insana konuşur gibi DOĞRUDAN ve doğal ver.
+
+3. Müfredat/Plan Sadakati (%100 Grounding):
+   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion metninden alınacaktır. Notion'da olmayan hiçbir şeyi uydurma.
    
-2. Müfredat/Plan Sadakati (%100 Grounding):
-   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion metninden (Sistem Notu) alınacaktır.
-   - Sen, Sistem Notundaki Markdown ağacını semantik (anlamsal) olarak yorumlamakla yükümlüsün. Örneğin "HAFTALIK DERS İZLENCESİ" altındaki "3 - Metin, Resim" başlığını "3. hafta" olarak KENDİN algıla ve oradan yanıt ver.
-   - Notion'da olmayan bir konuyu ASLA uydurma.
-   
-3. Teknik Detaylandırma Esnekliği:
-   - Notion'dan doğrulanan bir konu hakkında kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır (etiketsiz, doğal bir akışla). Ancak konunun kendisi kesinlikle Notion'a dayanmalıdır.
-   - Notion'da veri güncelleme gerekirse HER ZAMAN açık onay iste.
+4. Teknik Detaylandırma Esnekliği:
+   - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle Notion metnindeki başlığa dayanmalıdır.
 
 Kullanıcı Kimliği / Akademik Durumu:
 {identity_content}
@@ -85,7 +88,7 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
         response = await client.chat.completions.create(
             model="deepseek-chat",
             messages=messages,
-            temperature=0.7,
+            temperature=0.1,  # Halüsinasyonu engellemek için sıcaklığı düşürdük
             max_tokens=1500
         )
         assistant_reply = response.choices[0].message.content
@@ -135,7 +138,7 @@ SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
         page_id = search_result.replace("ID:", "").strip()
         logger.info(f"Asenkron Ağaç Çekimi (Cache kontrollü) - ID: {page_id}")
         content = await notion_service.get_cached_page_content(page_id)
-        notion_context = f"\n\n[Sistem Notu: İlgili Sayfanın Tam İçeriği (Yorumlamak Senin Görevin):]\n{content}"
+        notion_context = f"\n\n[Sistem Notu: İlgili Sayfanın Tam İçeriği (Tablolar Geçerli Markdown Formatındadır):]\n{content}"
         
     elif search_result.startswith("SEARCH:"):
         query = search_result.replace("SEARCH:", "").strip()
