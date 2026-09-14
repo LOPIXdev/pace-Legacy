@@ -6,13 +6,11 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Initialize DeepSeek Client
 client = AsyncOpenAI(
     api_key=DEEPSEEK_API_KEY,
     base_url="https://api.deepseek.com"
 )
 
-# --- IN-MEMORY CACHE & CHAT HISTORY ---
 identity_cache = None
 memory_cache = None
 chat_histories = {} 
@@ -53,23 +51,20 @@ def build_base_system_prompt() -> str:
     
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
-HİBRİD BAĞLAM PROTOKOLÜ (HYBRID GROUNDING PROTOCOL) & KESİN KURALLAR:
-1. Müfredat ve Yapısal Veri (Strict Notion Rule):
-   - Ders içerikleri, haftalık izlenceler, sınav tarihleri ve planlar KESİNLİKLE %100 Notion verisine (Sistem Notu) dayanmalıdır.
-   - Bir haftanın konusu sorulduğunda Notion'daki ham başlık neyse SADECE o temel alınır.
-   - Notion'da olmayan bir ders konusunu veya haftayı asla kendi genel bilginden uydurma.
+HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
+1. SIFIR Meta-Talk (HARD RULE - ASLA İHLAL ETME):
+   - ASLA "Bir saniye...", "Notion'ı okuyorum...", "Sayfa ID...", "Sistem Notunu inceliyorum..." gibi şeyler YAZMA.
+   - ASLA "Notion Müfredat Kaydı:", "Teknik Detay & Açıklama:" gibi robotik etiketler, formüller kullanma.
+   - Yanıtı Telegram'daki bir insana konuşur gibi DOĞRUDAN, doğal, akıcı ve tek hamlede ver.
    
-2. Teknik Detaylandırma (Controlled General Knowledge):
-   - Notion'dan konu doğru çekildikten sonra, kullanıcı detay veya kod örneği isterse kendi teknik bilgini kullanabilirsin.
-   - Bu durumda yanıtı AÇIKÇA ikiye ayır:
-     1. Notion Müfredat Kaydı: (Örn: "Notion'daki 5. hafta konunuz: Tablo İşlemleri")
-     2. Teknik Detay & Açıklama: (Genel bilgiyle yapacağın açıklama/kodlar)
-
-DİĞER HARD RULES (ASLA İHLAL ETME):
-- ASLA "Şu an okuyorum...", "Sayfa ID'si arıyorum..." gibi arka plan süreçlerini kullanıcıya YAZMA.
-- ASLA kullanıcıya Page ID, Block ID (örn: 1234abcd...) SÖYLEME. 
-- Notion'da veri güncelleme gerekirse HER ZAMAN açık onay iste.
-- Sohbet geçmişini (memory) kullanarak önceki soruları hatırla.
+2. Müfredat/Plan Sadakati (%100 Grounding):
+   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion metninden (Sistem Notu) alınacaktır.
+   - Sen, Sistem Notundaki Markdown ağacını semantik (anlamsal) olarak yorumlamakla yükümlüsün. Örneğin "HAFTALIK DERS İZLENCESİ" altındaki "3 - Metin, Resim" başlığını "3. hafta" olarak KENDİN algıla ve oradan yanıt ver.
+   - Notion'da olmayan bir konuyu ASLA uydurma.
+   
+3. Teknik Detaylandırma Esnekliği:
+   - Notion'dan doğrulanan bir konu hakkında kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır (etiketsiz, doğal bir akışla). Ancak konunun kendisi kesinlikle Notion'a dayanmalıdır.
+   - Notion'da veri güncelleme gerekirse HER ZAMAN açık onay iste.
 
 Kullanıcı Kimliği / Akademik Durumu:
 {identity_content}
@@ -113,15 +108,15 @@ async def process_free_text(message: str, chat_id: int) -> str:
     
     intent_extraction_prompt = f"""Kullanıcının aşağıdaki mesajının niyetini analiz et.
 Elimizde şu Notion sayfaları ve ID'leri var:
-{mappings_str if mappings else "Şu an eşleştirilmiş özel bir sayfa yok."}
+{mappings_str if mappings else "Yok"}
 
 Görev:
-1. Eğer mesaj yukarıdaki sayfalardan biriyle ilgiliyse, SADECE "ID: <sayfa_id> | KEYWORDS: spesifik, aranan, kelimeler" döndür.
-2. Eğer Notion'da aranması gereken genel bir konuysa, SADECE "SEARCH: <arama_kelimesi>" döndür.
-3. Eğer mesaj sadece sohbet veya geçmişe atıf ise SADECE "NO_SEARCH" döndür.
+1. Mesaj yukarıdaki sayfalardan biriyle doğrudan ilgiliyse: SADECE "ID: <sayfa_id>" döndür.
+2. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
+3. Mesaj sohbet veya önceki bağlama yönelik (örn: "peki 5. hafta neydi?") ise: SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
-"""
+SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
 
     search_result = "NO_SEARCH"
     try:
@@ -129,7 +124,7 @@ Mesaj: "{message}"
             model="deepseek-chat",
             messages=[{"role": "user", "content": intent_extraction_prompt}],
             temperature=0.0,
-            max_tokens=50
+            max_tokens=30
         )
         search_result = intent_response.choices[0].message.content.strip()
     except Exception as e:
@@ -137,27 +132,15 @@ Mesaj: "{message}"
     
     notion_context = ""
     if search_result.startswith("ID:"):
-        parts = search_result.split("| KEYWORDS:")
-        page_id = parts[0].replace("ID:", "").strip()
-        keywords = []
-        if len(parts) > 1:
-            keywords = [k.strip() for k in parts[1].split(",") if k.strip()]
-            
-        logger.info(f"Hiyerarşik Lazy Fetch (ID: {page_id}, Keywords: {keywords})")
-        
-        if keywords:
-            content = notion_service.search_hierarchy_and_fetch_target(page_id, keywords)
-            if not content.strip():
-                content = notion_service.get_page_content(page_id, max_depth=2)
-        else:
-            content = notion_service.get_page_content(page_id)
-            
-        notion_context = f"\n\n[Sistem Notu: Kullanıcının sorusuyla eşleşen sayfa içeriği:]\n{content}"
+        page_id = search_result.replace("ID:", "").strip()
+        logger.info(f"Asenkron Ağaç Çekimi (Cache kontrollü) - ID: {page_id}")
+        content = await notion_service.get_cached_page_content(page_id)
+        notion_context = f"\n\n[Sistem Notu: İlgili Sayfanın Tam İçeriği (Yorumlamak Senin Görevin):]\n{content}"
         
     elif search_result.startswith("SEARCH:"):
         query = search_result.replace("SEARCH:", "").strip()
         logger.info(f"Notion'da aranıyor: {query}")
-        content = notion_service.search_notion(query)
+        content = await notion_service.search_notion(query)
         notion_context = f"\n\n[Sistem Notu: Arama sonuçları:]\n{content}"
     
     system_prompt = build_base_system_prompt()
@@ -170,9 +153,9 @@ async def process_bugun_command(chat_id: int) -> str:
     system_prompt = build_base_system_prompt()
     
     if NOTION_DAILY_PAGE_ID:
-        page_content = notion_service.get_page_content(NOTION_DAILY_PAGE_ID)
+        page_content = await notion_service.get_cached_page_content(NOTION_DAILY_PAGE_ID)
         system_prompt += f"\n\n[Sistem Notu: Bugünün planlama sayfası içeriği:]\n{page_content}"
-        prompt = "Lütfen bugünkü planlama sayfamı analiz et ve özetle."
+        prompt = "Lütfen bugünkü planlama sayfamı özetle."
     else:
         prompt = "Sistemimde NOTION_DAILY_PAGE_ID yapılandırılmamış, bunu bana bildir."
         
@@ -192,11 +175,11 @@ async def process_ders_command(ders_adi: str, chat_id: int) -> str:
             break
             
     if page_id:
-        content = notion_service.get_page_content(page_id)
+        content = await notion_service.get_cached_page_content(page_id)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' sayfası içeriği:]\n{content}"
     else:
-        content = notion_service.search_notion(ders_adi)
+        content = await notion_service.search_notion(ders_adi)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' için arama sonuçları:]\n{content}"
     
-    prompt = f"Lütfen bu kayıtlara dayanarak {ders_adi} dersi için teknik notlarımı özetle ve çalışılmamış (eksik) konuları belirle."
+    prompt = f"Lütfen bu kayıtlara dayanarak {ders_adi} dersi için teknik notlarımı özetle ve eksik konuları belirle."
     return await generate_response(chat_id, prompt, system_prompt)
