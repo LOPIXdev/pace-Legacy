@@ -1,0 +1,88 @@
+import logging
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
+from config import TELEGRAM_BOT_TOKEN
+import ai_service
+
+# Logging yapılandırması
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the /start command."""
+    welcome_text = (
+        "Merhaba! Ben Pace, Akademik Yönetim ve Not Asistanın.\n\n"
+        "Kullanabileceğin komutlar:\n"
+        "/bugun - Günlük planlama sayfanı özetler.\n"
+        "/ders <ders_adi> - İlgili dersin notlarını ve eksik konularını getirir.\n\n"
+        "Bunlar dışında bana doğal dille sorular sorabilirsin, senin için Notion'dan gerekli verileri bulup yanıtlayacağım."
+    )
+    await update.message.reply_text(welcome_text)
+
+async def bugun_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the /bugun command."""
+    chat_id = update.message.chat_id
+    await update.message.reply_text("Bugünkü planın getiriliyor, lütfen bekle...")
+    
+    try:
+        response = await ai_service.process_bugun_command(chat_id)
+        await update.message.reply_text(response)
+    except Exception as e:
+        logger.error(f"Error in /bugun: {e}")
+        await update.message.reply_text("Günlük plan getirilirken bir hata oluştu.")
+
+async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the /ders command."""
+    chat_id = update.message.chat_id
+    if not context.args:
+        await update.message.reply_text("Lütfen bir ders adı belirtin. Örnek: /ders Matematik")
+        return
+        
+    ders_adi = " ".join(context.args)
+    await update.message.reply_text(f"'{ders_adi}' için notlar aranıyor ve analiz ediliyor, lütfen bekle...")
+    
+    try:
+        response = await ai_service.process_ders_command(ders_adi, chat_id)
+        await update.message.reply_text(response)
+    except Exception as e:
+        logger.error(f"Error in /ders: {e}")
+        await update.message.reply_text("Ders notları getirilirken bir hata oluştu.")
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle normal free-text messages."""
+    text = update.message.text
+    chat_id = update.message.chat_id
+    if not text:
+        return
+
+    try:
+        response = await ai_service.process_free_text(text, chat_id)
+        await update.message.reply_text(response)
+    except Exception as e:
+        logger.error(f"Error handling message: {e}")
+        await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
+
+def main():
+    """Start the bot."""
+    if not TELEGRAM_BOT_TOKEN:
+        logger.error("TELEGRAM_BOT_TOKEN yapılandırılmamış. .env dosyasını kontrol edin.")
+        return
+
+    application = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+
+    # Komut İşleyicileri
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("bugun", bugun_command))
+    application.add_handler(CommandHandler("ders", ders_command))
+
+    # Serbest metin mesaj işleyicisi (Komutlar hariç her şey)
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+
+    logger.info("Bot başlatılıyor...")
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+if __name__ == '__main__':
+    main()
