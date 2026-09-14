@@ -1,203 +1,341 @@
-from notion_client import AsyncClient
+import httpx
 from config import NOTION_API_KEY
 import logging
-import re
 import asyncio
 import time
+import re
 
 logger = logging.getLogger(__name__)
 
-notion = AsyncClient(auth=NOTION_API_KEY) if NOTION_API_KEY else None
+NOTION_VERSION = "2022-06-28"
+BASE_URL = "https://api.notion.com/v1"
 
 page_cache = {}
 CACHE_TTL = 900 
 
-page_cache.clear()
+def get_headers():
+    return {
+        "Authorization": f"Bearer {NOTION_API_KEY}",
+        "Notion-Version": NOTION_VERSION,
+        "Content-Type": "application/json"
+    }
 
-def extract_page_mappings(identity_text: str) -> dict:
+def extract_page_mappings(identity_text: str = "") -> dict:
+    """
+    Workspace'teki sayfaları senkron olarak tarar ve normalize edilmiş isimleri/ID'leri döndürür.
+    ai_service.py ve bot.py'deki senkron çağrıları kırmamak için tasarlandı.
+    """
     mappings = {}
-    pattern = r"-\s*\**([a-zA-Z0-9_ öçşığüÖÇŞİĞÜ.]+)\**\s*:\s*([a-zA-Z0-9\-]{32,36})"
-    for match in re.finditer(pattern, identity_text):
-        alias = match.group(1).strip().lower()
-        page_id = match.group(2).strip()
-        mappings[alias] = page_id
+    if not NOTION_API_KEY:
+        return mappings
+        
+    url = f"{BASE_URL}/search"
+    payload = {"filter": {"property": "object", "value": "page"}}
+    
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            response = client.post(url, headers=get_headers(), json=payload)
+            if response.status_code == 200:
+                data = response.json()
+                for page in data.get("results", []):
+                    title = "İsimsiz"
+                    props = page.get("properties", {})
+                    for prop_val in props.values():
+                        if prop_val.get("id") == "title" and prop_val.get("title"):
+                            title = "".join([rt.get("plain_text", "") for rt in prop_val.get("title", [])])
+                            break
+                            
+                    if title != "İsimsiz":
+                        norm_title = title.lower().strip()
+                        mappings[norm_title] = page["id"]
+    except Exception as e:
+        logger.warning(f"Sayfa haritalaması çekilirken hata: {e}")
+        
+    # Eski statik markdown (identity.md) eşleşmelerini fallback olarak ekle
+    if identity_text:
+        import re
+        pattern = r"-\s*\**([a-zA-Z0-9_ öçşığüÖÇŞİĞÜ.]+)\**\s*:\s*([a-zA-Z0-9\-]{32,36})"
+        for match in re.finditer(pattern, identity_text):
+            alias = match.group(1).strip().lower()
+            page_id = match.group(2).strip()
+            if alias not in mappings:
+                mappings[alias] = page_id
+                
     return mappings
 
-async def fetch_blocks_paginated(block_id: str) -> list:
-    if not notion:
-        return []
-    blocks = []
-    cursor = None
-    while True:
-        try:
-            kwargs = {"block_id": block_id, "page_size": 100}
-            if cursor:
-                kwargs["start_cursor"] = cursor
-            response = await notion.blocks.children.list(**kwargs)
-            blocks.extend(response.get("results", []))
-            if response.get("has_more"):
-                cursor = response.get("next_cursor")
-            else:
-                break
-        except Exception as e:
-            logger.error(f"Sayfalama hatası ({block_id}): {e}")
-            break
-    return blocks
+async def make_request(client, method, url, **kwargs):
+    """Güvenli, hata tolere eden genel HTTP istek fonksiyonu."""
+    if not NOTION_API_KEY:
+        return None
+        
+    try:
+        response = await client.request(method, url, headers=get_headers(), timeout=30.0, **kwargs)
+        if response.status_code == 429:
+            # Rate limit - basit fallback
+            await asyncio.sleep(1.5)
+            response = await client.request(method, url, headers=get_headers(), timeout=30.0, **kwargs)
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPError as e:
+        logger.error(f"HTTP Hatası ({method} {url}): {e}")
+        return None
+    except Exception as e:
+        logger.error(f"Bilinmeyen Hata ({method} {url}): {e}")
+        return None
 
-async def get_page_content(block_id: str, depth: int = 0, max_depth: int = 10) -> str:
-    """Evrensel özyinelemeli (recursive) blok çekici. has_children olan her bloka girer."""
-    if not notion or depth > max_depth:
+def normalize_text(text: str) -> str:
+    # Küçük harf, TR karakter koruma ve alfasayısal olmayanları silme
+    text = text.lower()
+    text = re.sub(r'[^a-z0-9ğüşıöç ]', ' ', text)
+    return " ".join(text.split())
+
+def match_score(query: str, title: str) -> float:
+    # Akıllı & Esnek (Fuzzy) eşleşme puanlaması
+    norm_query = normalize_text(query)
+    norm_title = normalize_text(title)
+    
+    if not norm_query or not norm_title:
+        return 0.0
+        
+    if norm_query == norm_title:
+        return 100.0
+        
+    if norm_query in norm_title:
+        return 80.0
+        
+    # Akronim kontrolü (Örn: W.T -> Web Tasarımı)
+    query_words = norm_query.split()
+    title_words = norm_title.split()
+    
+    if len(title_words) > 1:
+        title_acronym = "".join([w[0] for w in title_words if len(w) > 0])
+        query_acronym = "".join([w[0] for w in query_words if len(w) > 0])
+        
+        if query_acronym and title_acronym and (query_acronym == title_acronym or query_acronym in title_acronym):
+            return 75.0
+            
+    # Kelime kesişimi (Kısmi uyuşma)
+    query_set = set(query_words)
+    title_set = set(title_words)
+    intersection = query_set.intersection(title_set)
+    if intersection:
+        return 50.0 * (len(intersection) / len(query_set))
+        
+    return 0.0
+
+async def query_database(client, db_id: str, indent: str) -> str:
+    """Veritabanı satırlarını (child_database) çekip tablo/liste formatında döner."""
+    url = f"{BASE_URL}/databases/{db_id}/query"
+    data = await make_request(client, "POST", url, json={"page_size": 100})
+    if not data or not data.get("results"):
+        return f"{indent}[Veritabanı Boş veya Okunamadı]"
+        
+    results = data["results"]
+    lines = []
+    
+    for page in results:
+        props = page.get("properties", {})
+        row_data = []
+        for p_name, p_val in props.items():
+            p_type = p_val.get("type")
+            text_val = ""
+            if p_type == "title":
+                text_val = "".join([rt.get("plain_text", "") for rt in p_val.get("title", [])])
+            elif p_type == "rich_text":
+                text_val = "".join([rt.get("plain_text", "") for rt in p_val.get("rich_text", [])])
+            elif p_type == "select" and p_val.get("select"):
+                text_val = p_val["select"].get("name", "")
+            elif p_type == "multi_select":
+                text_val = ", ".join([s.get("name", "") for s in p_val.get("multi_select", [])])
+            elif p_type == "date" and p_val.get("date"):
+                text_val = p_val["date"].get("start", "")
+            elif p_type == "checkbox":
+                text_val = "Evet" if p_val.get("checkbox") else "Hayır"
+            elif p_type == "number":
+                text_val = str(p_val.get("number", ""))
+            
+            if text_val:
+                row_data.append(f"{p_name}: {text_val}")
+                
+        if row_data:
+            lines.append(f"{indent}- " + " | ".join(row_data))
+            
+    return "\n".join(lines)
+
+async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int = 7) -> str:
+    """Derinlemesine Recursive Block Traversal - Tüm kenar durumlarını çözer."""
+    if depth > max_depth:
         return ""
         
-    try:
-        blocks = await fetch_blocks_paginated(block_id)
+    url = f"{BASE_URL}/blocks/{block_id}/children"
+    cursor = None
+    blocks = []
+    
+    # Tüm sayfaları (pagination) çek
+    while True:
+        params = {"page_size": 100}
+        if cursor:
+            params["start_cursor"] = cursor
         
-        children_tasks = {}
-        for block in blocks:
-            # TİP AYRIMI YAPMAKSIZIN has_children == True ise task oluşturulur
-            if block.get("has_children", False):
-                children_tasks[block["id"]] = asyncio.create_task(
-                    get_page_content(block["id"], depth + 1, max_depth)
-                )
-                
-        if children_tasks:
-            # return_exceptions=True ile bir hatanın tüm ağacı durdurması engellenir
-            await asyncio.gather(*children_tasks.values(), return_exceptions=True)
+        data = await make_request(client, "GET", url, params=params)
+        if not data:
+            break
             
-        content = []
-        indent = "  " * depth
+        blocks.extend(data.get("results", []))
+        if data.get("has_more"):
+            cursor = data.get("next_cursor")
+        else:
+            break
+            
+    if not blocks:
+        return ""
         
-        is_first_table_row = True
+    content = []
+    indent = "  " * depth
+    is_first_table_row = True
+    
+    for block in blocks:
+        b_type = block.get("type", "")
+        # KRİTİK: API'ye sorgu atılacak çocuk bloğun kendi ID'si
+        b_id = block["id"] 
+        has_children = block.get("has_children", False)
         
-        for block in blocks:
-            block_type = block.get("type")
-            if not block_type: continue
+        b_data = block.get(b_type, {})
+        
+        md_line = ""
+        rich_text_key = "rich_text"
+        
+        # Standart text extract (çoğu blok tipi için geçerli)
+        text = ""
+        if isinstance(b_data, dict) and rich_text_key in b_data:
+            text = "".join([rt.get("plain_text", "") for rt in b_data[rich_text_key]])
             
-            block_data = block.get(block_type, {})
-            rich_text = block_data.get("rich_text", []) if isinstance(block_data, dict) else []
-            text = "".join([rt.get("plain_text", "") for rt in rich_text])
+        if b_type == "paragraph":
+            md_line = f"{indent}{text}" if text else ""
+        elif b_type.startswith("heading_"):
+            level = int(b_type.split("_")[1])
+            prefix = "> " if b_data.get("is_toggleable", False) else ""
+            md_line = f"\n{indent}{'#' * level} {prefix}{text}"
+        elif b_type == "toggle":
+            md_line = f"{indent}> {text}"
+        elif b_type == "bulleted_list_item":
+            md_line = f"{indent}* {text}"
+        elif b_type == "numbered_list_item":
+            md_line = f"{indent}1. {text}"
+        elif b_type == "to_do":
+            checked = b_data.get("checked", False)
+            md_line = f"{indent}- [{'x' if checked else ' '}] {text}"
+        elif b_type == "code":
+            lang = b_data.get("language", "")
+            md_line = f"\n{indent}```{lang}\n{text}\n{indent}```"
+        elif b_type == "quote":
+            md_line = f"{indent}> {text}"
+        elif b_type == "callout":
+            icon = b_data.get("icon", {}).get("emoji", "")
+            md_line = f"{indent}> {icon} {text}"
+        elif b_type == "table":
+            is_first_table_row = True
+            # table root itself has no text, but has_children = True
+        elif b_type == "table_row":
+            cells = b_data.get("cells", [])
+            row_texts = []
+            for cell in cells:
+                cell_text = "".join([rt.get("plain_text", "") for rt in cell]).strip().replace("\n", " ")
+                row_texts.append(cell_text)
             
-            md_line = ""
-            if block_type == "paragraph": 
-                md_line = f"{indent}{text}"
-            elif block_type.startswith("heading_"):
-                level = int(block_type.split("_")[1])
-                prefix = "> " if block_data.get("is_toggleable", False) else ""
-                md_line = f"\n{indent}{'#' * level} {prefix}{text}"
-            elif block_type == "bulleted_list_item": 
-                md_line = f"{indent}* {text}"
-            elif block_type == "numbered_list_item": 
-                md_line = f"{indent}1. {text}"
-            elif block_type == "to_do":
-                checked = block_data.get("checked", False)
-                md_line = f"{indent}- [{'x' if checked else ' '}] {text}"
-            elif block_type == "toggle": 
-                md_line = f"{indent}> {text}"
-            elif block_type == "code":
-                lang = block_data.get("language", "")
-                md_line = f"\n{indent}```{lang}\n{text}\n{indent}```\n"
-            elif block_type == "quote": 
-                md_line = f"{indent}> {text}"
-            elif block_type == "callout":
-                icon = block_data.get("icon", {}).get("emoji", "")
-                if not isinstance(icon, str): icon = ""
-                md_line = f"{indent}> {icon} {text}"
-            elif block_type == "table":
-                pass 
-            elif block_type == "table_row":
-                cells = block_data.get("cells", [])
-                row_texts = []
-                for cell in cells:
-                    cell_text = "".join([rt.get("plain_text", "") for rt in cell])
-                    row_texts.append(cell_text.strip().replace("\n", " "))
-                    
-                md_line = f"{indent}| " + " | ".join(row_texts) + " |"
-                
-                if is_first_table_row:
-                    separator = f"{indent}|" + "|".join(["---"] * len(cells)) + "|"
-                    md_line += f"\n{separator}"
-                    is_first_table_row = False
-                    
-            elif block_type in ["column_list", "column", "divider", "bookmark", "breadcrumb"]:
-                pass
+            row_md = f"{indent}| " + " | ".join(row_texts) + " |"
+            if is_first_table_row:
+                separator = f"{indent}|" + "|".join(["---"] * len(cells)) + "|"
+                md_line = f"{row_md}\n{separator}"
+                is_first_table_row = False
             else:
-                if text: md_line = f"{indent}{text}"
+                md_line = row_md
+        elif b_type == "child_page":
+            page_title = b_data.get("title", "İsimsiz Alt Sayfa")
+            md_line = f"\n{indent}### Alt Sayfa: {page_title}"
+            has_children = True # Alt sayfaların içini her zaman çek
+        elif b_type == "child_database":
+            db_title = b_data.get("title", "İsimsiz Veritabanı")
+            md_line = f"\n{indent}### Veritabanı: {db_title}"
+            db_content = await query_database(client, b_id, indent + "  ")
+            if db_content:
+                md_line += f"\n{db_content}"
+            has_children = False # Database çocukları zaten sorgu ile çekildi, ekstra recursive gerekmez
+        elif b_type == "synced_block":
+            synced_from = b_data.get("synced_from")
+            if synced_from:
+                b_id = synced_from.get("block_id") # Orijinal kaynağa yönlendir
+                has_children = True
                 
-            if md_line.strip():
-                content.append(md_line)
+        # Kök bloğun kendi metnini önce ekle
+        if md_line.strip():
+            content.append(md_line)
+            
+        # Alt bloklar (children) var ise YALNIZCA o bloğun kendi ID'si (b_id) ile recursive çağrı yap
+        if has_children:
+            child_text = await get_page_content(client, b_id, depth + 1, max_depth)
+            if child_text.strip():
+                content.append(child_text)
                 
-            # HER HALÜKARDA ÇOCUK BLOKLAR EKLENİR
-            if block.get("has_children", False):
-                task = children_tasks[block["id"]]
-                if task.exception():
-                    child_content = f"{indent}[Hata: Alt blok okunamadı - {task.exception()}]"
-                else:
-                    child_content = task.result()
-                    
-                if child_content.strip():
-                    content.append(child_content)
-                    
-        return "\n".join(content)
-    except Exception as e:
-        logger.error(f"Blok {block_id} getirilirken hata: {e}")
-        return f"[Hata: {e}]"
-
-async def get_page_title(page_id: str) -> str:
-    """Terminal logu için sayfa adını hızlıca çeker."""
-    if not notion: return page_id
-    try:
-        response = await notion.pages.retrieve(page_id=page_id)
-        properties = response.get("properties", {})
-        for prop in properties.values():
-            if prop.get("id") == "title" and prop.get("title"):
-                return "".join([rt.get("plain_text", "") for rt in prop.get("title", [])])
-    except:
-        pass
-    return page_id
+    return "\n".join(content)
 
 async def get_cached_page_content(page_id: str, max_depth: int = 10) -> str:
     current_time = time.time()
     if page_id in page_cache:
         content, timestamp = page_cache[page_id]
         if current_time - timestamp < CACHE_TTL:
-            logger.info(f"Cache HIT: {page_id}")
+            logger.info(f"[CACHE HIT] Sayfa ID: {page_id}")
             return content
             
-    logger.info(f"Cache MISS: {page_id}, Notion'dan indiriliyor (Paralel)...")
-    content = await get_page_content(page_id, depth=0, max_depth=max_depth)
-    page_cache[page_id] = (content, current_time)
+    logger.info(f"[CACHE MISS] Sayfa ID: {page_id} çekiliyor...")
     
-    # Terminal Debug Logu
-    title = await get_page_title(page_id)
-    print(f"[Notion Engine] '{title}' sayfası toplam {len(content)} karakter olarak çekildi.")
-    
+    async with httpx.AsyncClient() as client:
+        content = await get_page_content(client, page_id, depth=0, max_depth=max_depth)
+        
+    if content:
+        page_cache[page_id] = (content, current_time)
+        
+        logger.info(f"\n====== NOTION ÇEKİM RAPORU ======")
+        logger.info(f"Karakter Sayısı: {len(content)}")
+        preview = content[:1000] + ("\n... (DEVAMI VAR)" if len(content) > 1000 else "")
+        logger.info(f"Önizleme:\n{preview}")
+        logger.info(f"=================================\n")
+        
     return content
 
 async def search_notion(query: str) -> str:
-    if not notion:
+    if not NOTION_API_KEY:
         return "[Uyarı: Notion API anahtarı yapılandırılmamış.]"
-    try:
-        response = await notion.search(query=query, filter={"property": "object", "value": "page"})
-        results = response.get("results", [])
-        if not results:
-            return "Eşleşen Notion sayfası bulunamadı."
         
-        search_results = []
-        for page in results[:2]: 
-            title = "İsimsiz"
-            properties = page.get("properties", {})
-            for prop in properties.values():
-                if prop.get("id") == "title" and prop.get("title"):
-                    title = "".join([rt.get("plain_text", "") for rt in prop.get("title", [])])
-                    break
+    url = f"{BASE_URL}/search"
+    payload = {"filter": {"property": "object", "value": "page"}}
+    
+    async with httpx.AsyncClient() as client:
+        data = await make_request(client, "POST", url, json=payload)
+        
+    if not data or not data.get("results"):
+        return "Eşleşen Notion sayfası bulunamadı."
+        
+    best_match = None
+    best_score = -1.0
+    
+    for page in data["results"]:
+        title = "İsimsiz"
+        props = page.get("properties", {})
+        for prop_val in props.values():
+            if prop_val.get("id") == "title" and prop_val.get("title"):
+                title = "".join([rt.get("plain_text", "") for rt in prop_val.get("title", [])])
+                break
+                
+        score = match_score(query, title)
+        if score > best_score:
+            best_score = score
+            best_match = {"id": page["id"], "title": title}
             
-            search_results.append(f"Sayfa Başlığı: {title} (ID: {page.get('id')})")
-            content = await get_cached_page_content(page.get("id"), max_depth=1)
-            if content:
-                search_results.append(f"İçerik özeti:\n{content[:800]}...\n")
-            search_results.append("---")
-            
-        return "\n".join(search_results)
-    except Exception as e:
-        logger.error(f"Notion aramasında hata oluştu: {e}")
-        return f"[Hata: Notion araması başarısız - {e}]"
+    if best_score > 0 and best_match:
+        logger.info(f"[Fuzzy Search] Sorgu: '{query}' -> Eşleşen: '{best_match['title']}' (Skor: {best_score})")
+        content = await get_cached_page_content(best_match["id"])
+        
+        return f"Sayfa Başlığı: {best_match['title']} (ID: {best_match['id']})\n\nİçerik:\n{content}"
+    else:
+        return f"'{query}' için Notion'da uygun bir sayfa bulunamadı."
