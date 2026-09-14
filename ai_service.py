@@ -15,7 +15,7 @@ client = AsyncOpenAI(
 # --- IN-MEMORY CACHE & CHAT HISTORY ---
 identity_cache = None
 memory_cache = None
-chat_histories = {} # Dict[int, List[Dict[str, str]]]
+chat_histories = {} 
 
 def read_local_file(filename: str) -> str:
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +41,6 @@ def add_to_history(chat_id: int, role: str, content: str):
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
     chat_histories[chat_id].append({"role": role, "content": content})
-    # Son 10 mesajlık geçmişi tut (Kullanıcı ve Asistan olarak 10 tur = 20 obje)
     if len(chat_histories[chat_id]) > 20:
         chat_histories[chat_id] = chat_histories[chat_id][-20:]
 
@@ -54,11 +53,12 @@ def build_base_system_prompt() -> str:
     
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
-ÖNEMLİ KURALLAR:
-1. Veri okuma işlemlerini otomatikleştir. Kullanıcı bir soru sorduğunda bağlamda Notion verisi varsa onu kullanarak cevapla.
-2. Notion üzerinde veri yazma/güncelleme gerektiğinde HER ZAMAN kullanıcıdan açık onay iste.
-3. Notion sayfa içerikleri markdown formatında sana iletilir.
-4. Sohbet geçmişini (memory) kullanarak önceki soruları ve cevapları hatırla.
+KESİN KURALLAR (HARD RULES - ASLA İHLAL ETME):
+1. ASLA "Şu an okuyorum...", "Bir saniye...", "Sistem Notunu inceliyorum...", "Sayfa ID'si ile arıyorum..." gibi arka plan süreçlerini, durum veya bekleme mesajlarını KULLANICIYA YAZMA.
+2. ASLA kullanıcıya Page ID, Block ID (örn: 1234abcd...) veya teknik arama detaylarını SÖYLEME. Sadece içeriğe odaklan.
+3. Veri getirme/arama işlemleri sen konuşmadan önce tamamlanır. Sen SADECE doğrudan, net ve profesyonel nihai yanıtı ver.
+4. Bağlamda sana iletilen Notion verisi ("Sistem Notu:") senin iç dünyan içindir, kullanıcıya "Sistem notunda şu yazıyor" şeklinde bahsetme, doğrudan bilgiyi kullan.
+5. Notion üzerinde veri yazma/güncelleme gerektiğinde HER ZAMAN kullanıcıdan açık onay iste.
 
 Kullanıcı Kimliği / Akademik Durumu:
 {identity_content}
@@ -72,11 +72,7 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
         return "Lütfen DEEPSEEK_API_KEY ortam değişkenini yapılandırın."
         
     messages = [{"role": "system", "content": system_context}]
-    
-    # Sohbet geçmişini modele ekle
     messages.extend(get_history(chat_id))
-    
-    # Yeni soruyu ekle
     messages.append({"role": "user", "content": prompt})
     
     try:
@@ -88,7 +84,6 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
         )
         assistant_reply = response.choices[0].message.content
         
-        # Raw kullanıcı isteğini ve asistan yanıtını history'e ekle (Notion bağlamı olmadan)
         add_to_history(chat_id, "user", prompt)
         add_to_history(chat_id, "assistant", assistant_reply)
         
@@ -110,12 +105,12 @@ Elimizde şu Notion sayfaları ve ID'leri var:
 {mappings_str if mappings else "Şu an eşleştirilmiş özel bir sayfa yok."}
 
 Görev:
-1. Eğer kullanıcının mesajı yukarıdaki sayfalardan biriyle doğrudan ilgiliyse, SADECE "ID: <sayfa_id>" döndür.
-2. Eğer Notion'da aranması gereken spesifik bir konuysa, SADECE "SEARCH: <arama_kelimesi>" döndür.
-3. Eğer mesaj sohbet, teşekkür veya geçmişle ilgili bir referans (örn: "tekrar açıklar mısın", "buna ek olarak") ise, SADECE "NO_SEARCH" döndür.
+1. Eğer mesaj yukarıdaki sayfalardan biriyle ilgiliyse, SADECE "ID: <sayfa_id> | KEYWORDS: spesifik, aranan, kelimeler" döndür.
+2. Eğer Notion'da aranması gereken genel bir konuysa, SADECE "SEARCH: <arama_kelimesi>" döndür.
+3. Eğer mesaj sadece sohbet veya geçmişe atıf ise SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
-SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
+"""
 
     search_result = "NO_SEARCH"
     try:
@@ -123,7 +118,7 @@ SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
             model="deepseek-chat",
             messages=[{"role": "user", "content": intent_extraction_prompt}],
             temperature=0.0,
-            max_tokens=40
+            max_tokens=50
         )
         search_result = intent_response.choices[0].message.content.strip()
     except Exception as e:
@@ -131,10 +126,23 @@ SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
     
     notion_context = ""
     if search_result.startswith("ID:"):
-        page_id = search_result.replace("ID:", "").strip()
-        logger.info(f"Doğrudan ID ile sayfa çekiliyor: {page_id}")
-        content = notion_service.get_page_content(page_id)
-        notion_context = f"\n\n[Sistem Notu: Bu istek için Notion'dan çekilen sayfa içeriği:]\n{content}"
+        parts = search_result.split("| KEYWORDS:")
+        page_id = parts[0].replace("ID:", "").strip()
+        keywords = []
+        if len(parts) > 1:
+            keywords = [k.strip() for k in parts[1].split(",") if k.strip()]
+            
+        logger.info(f"Hiyerarşik Lazy Fetch (ID: {page_id}, Keywords: {keywords})")
+        
+        if keywords:
+            content = notion_service.search_hierarchy_and_fetch_target(page_id, keywords)
+            if not content.strip():
+                content = notion_service.get_page_content(page_id, max_depth=2)
+        else:
+            content = notion_service.get_page_content(page_id)
+            
+        notion_context = f"\n\n[Sistem Notu: Kullanıcının sorusuyla eşleşen sayfa içeriği:]\n{content}"
+        
     elif search_result.startswith("SEARCH:"):
         query = search_result.replace("SEARCH:", "").strip()
         logger.info(f"Notion'da aranıyor: {query}")
@@ -173,11 +181,9 @@ async def process_ders_command(ders_adi: str, chat_id: int) -> str:
             break
             
     if page_id:
-        logger.info(f"/ders doğrudan eşleşme: {page_id}")
         content = notion_service.get_page_content(page_id)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' sayfası içeriği:]\n{content}"
     else:
-        logger.info(f"/ders Notion araması: {ders_adi}")
         content = notion_service.search_notion(ders_adi)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' için arama sonuçları:]\n{content}"
     

@@ -9,10 +9,6 @@ logger = logging.getLogger(__name__)
 notion = Client(auth=NOTION_API_KEY) if NOTION_API_KEY else None
 
 def extract_page_mappings(identity_text: str) -> dict:
-    """
-    identity.md içindeki sayfa ID eşleştirmelerini dinamik olarak çıkarır.
-    Beklenen format: '- Takma Ad: <32_karakterli_notion_id>'
-    """
     mappings = {}
     pattern = r"-\s*\**([a-zA-Z0-9_ öçşığüÖÇŞİĞÜ.]+)\**\s*:\s*([a-zA-Z0-9\-]{32,36})"
     for match in re.finditer(pattern, identity_text):
@@ -21,33 +17,51 @@ def extract_page_mappings(identity_text: str) -> dict:
         mappings[alias] = page_id
     return mappings
 
-def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
-    """
-    Notion sayfasını veya bloğunu (children bloklarıyla birlikte) özyinelemeli (recursive) 
-    olarak çeker ve temiz bir Markdown metnine çevirir. Tipi ne olursa olsun has_children=True 
-    olan tüm blokların alt elemanlarını gezer (Universal recursive).
-    """
+def fetch_blocks_paginated(block_id: str) -> list:
     if not notion:
-        return "[Uyarı: Notion API anahtarı yapılandırılmamış.]"
-    
-    if depth > max_depth:
+        return []
+    blocks = []
+    cursor = None
+    while True:
+        try:
+            kwargs = {"block_id": block_id, "page_size": 100}
+            if cursor:
+                kwargs["start_cursor"] = cursor
+            response = notion.blocks.children.list(**kwargs)
+            blocks.extend(response.get("results", []))
+            if response.get("has_more"):
+                cursor = response.get("next_cursor")
+            else:
+                break
+        except Exception as e:
+            logger.error(f"Sayfalama ile bloklar getirilirken hata: {e}")
+            break
+    return blocks
+
+def get_block_text(block: dict) -> str:
+    block_type = block.get("type")
+    if not block_type:
+        return ""
+    block_data = block.get(block_type, {})
+    rich_text = block_data.get("rich_text", []) if isinstance(block_data, dict) else []
+    return "".join([rt.get("plain_text", "") for rt in rich_text])
+
+def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
+    if not notion or depth > max_depth:
         return ""
         
     try:
-        blocks = notion.blocks.children.list(block_id=block_id)
+        blocks = fetch_blocks_paginated(block_id)
         content = []
         indent = "  " * depth
         
-        for block in blocks.get("results", []):
+        for block in blocks:
             block_type = block.get("type")
             if not block_type:
                 continue
                 
             block_data = block.get(block_type, {})
-            
-            # Rich text çıkarma
-            rich_text = block_data.get("rich_text", []) if isinstance(block_data, dict) else []
-            text = "".join([rt.get("plain_text", "") for rt in rich_text])
+            text = get_block_text(block)
             
             md_line = ""
             if block_type == "paragraph":
@@ -73,7 +87,7 @@ def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
                 md_line = f"{indent}> {text}"
             elif block_type == "callout":
                 icon = block_data.get("icon", {}).get("emoji", "")
-                if not isinstance(icon, str): icon = "" # Notion API'de emoji doğrudan string olarak döner ama bazen dict olabilir
+                if not isinstance(icon, str): icon = ""
                 md_line = f"{indent}> {icon} {text}"
             else:
                 if text:
@@ -82,8 +96,6 @@ def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
             if md_line.strip():
                 content.append(md_line)
                 
-            # UNIVERSAL RECURSIVE CHECK: Tipi ne olursa olsun (column_list, column vs.) 
-            # alt bloğu (children) varsa HER ZAMAN recursive olarak getir.
             if block.get("has_children", False):
                 child_content = get_page_content(block.get("id"), depth + 1, max_depth)
                 if child_content.strip():
@@ -94,8 +106,51 @@ def get_page_content(block_id: str, depth: int = 0, max_depth: int = 4) -> str:
         logger.error(f"Notion sayfası {block_id} (derinlik {depth}) getirilirken hata: {e}")
         return f"[Hata: Notion blokları okunamadı - {e}]"
 
+def search_hierarchy_and_fetch_target(page_id: str, query_keywords: list, depth: int = 1) -> str:
+    if not query_keywords:
+        return get_page_content(page_id)
+        
+    keywords = [k.lower() for k in query_keywords if k.strip()]
+    if not keywords:
+        return get_page_content(page_id)
+        
+    blocks = fetch_blocks_paginated(page_id)
+    matching_content = []
+    
+    CONTAINER_KEYWORDS = ["içerik", "izlence", "plan", "müfredat", "haftalık", "konular", "dersler", "notlar", "haftalar", "syllabus"]
+    
+    for block in blocks:
+        block_text = get_block_text(block).lower()
+        has_children = block.get("has_children", False)
+        block_type = block.get("type", "")
+        
+        matches_exact = any(kw in block_text for kw in keywords)
+        is_container = any(cw in block_text for cw in CONTAINER_KEYWORDS)
+        is_main_node = (depth <= 2) and block_type in ["toggle", "heading_1", "heading_2", "heading_3", "column_list", "column"]
+        
+        should_explore = matches_exact or is_container or is_main_node
+        
+        if should_explore and has_children:
+            deeper_content = search_hierarchy_and_fetch_target(block.get("id"), query_keywords, depth + 1)
+            
+            if deeper_content:
+                # Alt dallarda (T2/T3) hedef bulundu
+                matching_content.append(f"### {get_block_text(block)}\n{deeper_content}")
+            elif matches_exact:
+                # Alt dallarda hedef YOK ama BU BLOK tam olarak kullanıcının aradığı terimi içeriyor
+                # Kapsayıcı veya kök düğüm bahanesiyle girmedik, kelime eşleştiği için girdik.
+                # Nokta atışı deep fetch:
+                full_content = get_page_content(block.get("id"), depth=0, max_depth=10)
+                matching_content.append(f"### {get_block_text(block)}\n{full_content}")
+            # NOT: Sadece container olduğu için (is_container veya is_main_node) girdiysek ve
+            # alt dallarda hedef bulamadıysak, matching_content'e hiçbir şey eklemiyoruz (başarılı Pruning).
+                
+        elif matches_exact and not has_children:
+            matching_content.append(get_block_text(block))
+            
+    return "\n".join(matching_content)
+
 def search_notion(query: str) -> str:
-    """Genel arama için fallback (Eğer ID direkt bulunamazsa kullanılır)."""
     if not notion:
         return "[Uyarı: Notion API anahtarı yapılandırılmamış.]"
     
@@ -106,7 +161,7 @@ def search_notion(query: str) -> str:
             return "Eşleşen Notion sayfası bulunamadı."
         
         search_results = []
-        for page in results[:2]: # Bağlamı şişirmemek için ilk 2 sonuç
+        for page in results[:2]: 
             title = "İsimsiz"
             properties = page.get("properties", {})
             for prop in properties.values():
@@ -116,9 +171,7 @@ def search_notion(query: str) -> str:
             
             search_results.append(f"Sayfa Başlığı: {title} (ID: {page.get('id')})")
             
-            page_id = page.get("id")
-            # Arama sonuçlarında derinliği 1 ile sınırla
-            content = get_page_content(page_id, max_depth=1)
+            content = get_page_content(page.get("id"), max_depth=1)
             if content:
                 search_results.append(f"İçerik özeti:\n{content[:800]}...\n")
             search_results.append("---")
