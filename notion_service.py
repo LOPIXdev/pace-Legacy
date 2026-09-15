@@ -185,9 +185,10 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
     if not blocks:
         return ""
         
-    content = []
     indent = "  " * depth
     is_first_table_row = True
+    
+    parsed_blocks = []
     
     for block in blocks:
         b_type = block.get("type", "")
@@ -262,27 +263,44 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
                 b_id = synced_from.get("block_id") # Orijinal kaynağa yönlendir
                 has_children = True
                 
-        # Kök bloğun kendi metnini önce ekle
-        if md_line.strip():
-            content.append(md_line)
+        parsed_blocks.append({"md_line": md_line, "has_children": has_children, "b_id": b_id, "child_text": ""})
             
-        # Alt bloklar (children) var ise YALNIZCA o bloğun kendi ID'si (b_id) ile recursive çağrı yap
-        if has_children:
-            child_text = await get_page_content(client, b_id, depth + 1, max_depth)
-            if child_text.strip():
-                content.append(child_text)
+    # Paralel child fetch işlemi
+    tasks = []
+    for block_info in parsed_blocks:
+        if block_info["has_children"]:
+            tasks.append(get_page_content(client, block_info["b_id"], depth + 1, max_depth))
+            
+    if tasks:
+        child_results = await asyncio.gather(*tasks, return_exceptions=True)
+        task_idx = 0
+        for block_info in parsed_blocks:
+            if block_info["has_children"]:
+                res = child_results[task_idx]
+                if isinstance(res, str):
+                    block_info["child_text"] = res
+                else:
+                    logger.error(f"Child fetch error: {res}")
+                task_idx += 1
                 
+    content = []
+    for block_info in parsed_blocks:
+        if block_info["md_line"].strip():
+            content.append(block_info["md_line"])
+        if block_info["child_text"].strip():
+            content.append(block_info["child_text"])
+            
     return "\n".join(content)
 
-async def get_cached_page_content(page_id: str, max_depth: int = 15) -> str:
+async def get_cached_page_content(page_id: str, max_depth: int = 15, force_refresh: bool = False) -> str:
     current_time = time.time()
-    if page_id in page_cache:
+    if not force_refresh and page_id in page_cache:
         content, timestamp = page_cache[page_id]
         if current_time - timestamp < CACHE_TTL:
             logger.info(f"[CACHE HIT] Sayfa ID: {page_id}")
             return content
             
-    logger.info(f"[CACHE MISS] Sayfa ID: {page_id} çekiliyor...")
+    logger.info(f"[CACHE MISS/FORCE REFRESH] Sayfa ID: {page_id} çekiliyor...")
     
     async with httpx.AsyncClient() as client:
         content = await get_page_content(client, page_id, depth=0, max_depth=max_depth)

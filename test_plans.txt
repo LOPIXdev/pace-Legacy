@@ -1,0 +1,61 @@
+
+# > 14.09.26-20.09.26
+
+  ##  Mon 
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 
+
+  ##  Tues
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] Dif geçmiş detaylı tekrar edilecek son gelinen yere kadar
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] Dif 13. video bitirilecek
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] Dif 14.video bitirilecek
+  - [ ] Dif 15.video bitirilecek
+  - [ ] Dif 16.video bitirilecek
+  - [ ] Dif 17.video bitirilecek
+
+  ##  Wed
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 
+
+  ##  Thur
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 
+
+  ##  Fri
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 
+
+  ##  Sat.
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 
+
+  ##  Sun
+  ÖNCELİK 1 [Mutlaka yapılması planlanan]
+  - [ ] 
+  ÖNCELİK 2 [Yapılsa iyi olur]
+  - [ ] 
+  ÖNCELİK 3 [Vakit kalırsa]
+  - [ ] 

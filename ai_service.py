@@ -23,13 +23,23 @@ def add_to_history(chat_id: int, role: str, content: str):
     if len(chat_histories[chat_id]) > 20:
         chat_histories[chat_id] = chat_histories[chat_id][-20:]
 
+from datetime import datetime
+
 def get_history(chat_id: int) -> list:
     return chat_histories.get(chat_id, [])
 
 def build_base_system_prompt() -> str:
     user_memory = memory_service.get_user_memory()
     
+    # Zaman çapası (Time Anchor)
+    now = datetime.now()
+    days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+    months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+    today_str = f"{now.day} {months[now.month-1]} {now.year}, {days[now.weekday()]}"
+    
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
+
+ŞU ANKİ ZAMAN: Bugün {today_str}. (Planlama ve tarih hesaplamalarını bu referansa göre yap).
 
 HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
 
@@ -140,17 +150,21 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         
         active_courses[chat_id] = (alias, page_id)
         
-        local_content = memory_service.get_course_memory(alias)
+        is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly"])
+        local_content = None if is_dynamic else memory_service.get_course_memory(alias)
         if local_content:
             logger.info(f"Yerel bellekten yüklendi: {alias}")
             notion_context = f"\n\n[Sistem Notu: Yerel Bellek '{alias}' İçeriği:]\n{local_content}"
         else:
-            logger.info(f"Yerel bellekte yok, Notion API'den iskelet oluşturuluyor: {alias}")
-            # Notion'dan iskelet üretimi
-            content = await notion_service.get_cached_page_content(page_id)
-            # Gerçekte blok outline'ı için Notion API çağrısı yapmalıyız, şimdilik tüm içeriği alıp delta olarak iskelete yazalım
-            skeleton = memory_service.create_skeleton_cache(alias, page_id)
-            memory_service.delta_append_cache(alias, content)
+            logger.info(f"Yerel bellekte yok veya dinamik sayfa, Notion API'den iskelet oluşturuluyor: {alias}")
+            # Dinamik sayfalarda force_refresh ile canlı çek
+            content = await notion_service.get_cached_page_content(page_id, force_refresh=is_dynamic)
+            if is_dynamic:
+                skeleton = memory_service.create_skeleton_cache(alias, page_id)
+                memory_service.save_course_memory(alias, f"{skeleton}\n\n### [Canlı Senkronize Edildi]\n{content}")
+            else:
+                skeleton = memory_service.create_skeleton_cache(alias, page_id)
+                memory_service.delta_append_cache(alias, content)
             
             # Yeniden belleği al
             local_content = memory_service.get_course_memory(alias)
@@ -181,11 +195,18 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
             logger.info(f"Takip Sorusu / Cache Hit: Aktif bağlam yükleniyor: {alias}")
-            local_content = memory_service.get_course_memory(alias)
+            is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly"])
+            local_content = None if is_dynamic else memory_service.get_course_memory(alias)
             if not local_content:
-                content = await notion_service.get_cached_page_content(page_id)
-                memory_service.create_skeleton_cache(alias, page_id)
-                local_content = memory_service.delta_append_cache(alias, content)
+                logger.info(f"Dinamik sayfa canlı yenileniyor veya ilk çekim: {alias}")
+                content = await notion_service.get_cached_page_content(page_id, force_refresh=is_dynamic)
+                if is_dynamic:
+                    skeleton = memory_service.create_skeleton_cache(alias, page_id)
+                    memory_service.save_course_memory(alias, f"{skeleton}\n\n### [Canlı Senkronize Edildi]\n{content}")
+                else:
+                    memory_service.create_skeleton_cache(alias, page_id)
+                    memory_service.delta_append_cache(alias, content)
+                local_content = memory_service.get_course_memory(alias)
             notion_context = f"\n\n[Sistem Notu: Aktif Bağlam '{alias}' İçeriği:]\n{local_content}"
     
     system_prompt = build_base_system_prompt()
