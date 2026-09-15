@@ -212,26 +212,14 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
             prefix = "> " if b_data.get("is_toggleable", False) else ""
             md_line = f"\n{indent}{'#' * level} {prefix}{text}"
         elif b_type == "toggle":
-            if not text.strip() and has_children:
-                md_line = ""
-            else:
-                md_line = f"{indent}> {text}"
+            md_line = f"{indent}> {text}"
         elif b_type == "bulleted_list_item":
-            if not text.strip() and has_children:
-                md_line = ""
-            else:
-                md_line = f"{indent}* {text}"
+            md_line = f"{indent}* {text}"
         elif b_type == "numbered_list_item":
-            if not text.strip() and has_children:
-                md_line = ""
-            else:
-                md_line = f"{indent}1. {text}"
+            md_line = f"{indent}1. {text}"
         elif b_type == "to_do":
-            if not text.strip() and has_children:
-                md_line = ""
-            else:
-                checked = b_data.get("checked", False)
-                md_line = f"{indent}- [{'x' if checked else ' '}] {text}"
+            checked = b_data.get("checked", False)
+            md_line = f"{indent}- [{'x' if checked else ' '}] {text}"
         elif b_type == "code":
             lang = b_data.get("language", "")
             md_line = f"\n{indent}```{lang}\n{text}\n{indent}```"
@@ -290,17 +278,11 @@ async def get_cached_page_content(page_id: str, max_depth: int = 15) -> str:
     current_time = time.time()
     if page_id in page_cache:
         content, timestamp = page_cache[page_id]
-        
-        # Dinamik içerik kontrolü (Önbellek baypas)
-        is_dynamic = "plan" in content.lower() or "görev" in content.lower() or "- [ ]" in content or "- [x]" in content
-        
-        if not is_dynamic and (current_time - timestamp < CACHE_TTL):
+        if current_time - timestamp < CACHE_TTL:
             logger.info(f"[CACHE HIT] Sayfa ID: {page_id}")
             return content
-        elif is_dynamic:
-            logger.info(f"[CACHE BYPASS] Dinamik sayfa algılandı, canlı çekilecek. Sayfa ID: {page_id}")
             
-    logger.info(f"[CACHE MISS / REFRESH] Sayfa ID: {page_id} çekiliyor...")
+    logger.info(f"[CACHE MISS] Sayfa ID: {page_id} çekiliyor...")
     
     async with httpx.AsyncClient() as client:
         content = await get_page_content(client, page_id, depth=0, max_depth=max_depth)
