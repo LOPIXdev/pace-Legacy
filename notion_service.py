@@ -54,7 +54,7 @@ def extract_page_mappings(identity_text: str = "") -> dict:
     # Eski statik markdown (identity.md) eşleşmelerini fallback olarak ekle
     if identity_text:
         import re
-        pattern = r"-\s*\**([a-zA-Z0-9_ öçşığüÖÇŞİĞÜ.]+)\**\s*:\s*([a-zA-Z0-9\-]{32,36})"
+        pattern = r"-\s*\**([a-zA-Z0-9_ öçşığüÖÇŞİĞÜ.&()-]+?)\**\s*:\s*\**\s*([a-zA-Z0-9\-]{32,36})"
         for match in re.finditer(pattern, identity_text):
             alias = match.group(1).strip().lower()
             page_id = match.group(2).strip()

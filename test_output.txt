@@ -1,0 +1,75 @@
+Type: paragraph, Text: KOCAELİ ÜNİVERSİTESİ BAŞARI DURUM BELGESİ
+Type: paragraph, Text: ÖĞRENCİ KİMLİK VE BAŞARI ÖZETİ
+Type: bulleted_list_item, Text: Adı Soyadı: [synthetic personal field]
+Type: bulleted_list_item, Text: Öğrenci No: [synthetic personal field]
+Type: bulleted_list_item, Text: T.C. Kimlik No: [synthetic personal field]
+Type: bulleted_list_item, Text: Doğrum Tarihi: [synthetic personal field]
+Type: bulleted_list_item, Text: Belge Tarihi: 15/09/2026
+Type: bulleted_list_item, Text: Eğitim Birimi: Teknoloji Fakültesi
+Type: bulleted_list_item, Text: Program: Bilişim Sistemleri Mühendisliği
+Type: bulleted_list_item, Text: Giriş Türü: Yatay Geçiş (Merkezi Yerleştirme - Ek-1)
+Type: bulleted_list_item, Text: Kayıt Tarihi: 02/09/2024
+Type: bulleted_list_item, Text: Sınıf / Dönem: 3. Sınıf / 5 Dönem
+Type: bulleted_list_item, Text: Genel Not Ortalaması (GNO): [synthetic GPA]
+Type: bulleted_list_item, Text: Başarılan AKTS Toplamı: 86 (Zorunlu: 70, Seçmeli: 8, Üniversite Seçmeli: 8)
+Type: bulleted_list_item, Text: Başarılı Olunan Uzaktan Öğretim AKTS: 16
+Type: divider, Text: 
+Type: paragraph, Text: DERS LİSTESİ VE DÖNEMLİK PERFORMANS
+Type: paragraph, Text: 1. Yarıyıl
+Type: bulleted_list_item, Text: 1307001 BİLİŞİM SİSTEMLERİ MÜHENDİSLİĞİNE GİRİŞ | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: BB | Katsayı: 3.0 | Durum: Başarılı
+Type: bulleted_list_item, Text: 1307081 Algoritma ve Programlama- I | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 1307125 İş Sağlığı ve Güvenliği | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: AA | Katsayı: 4.0 | Durum: Başarılı
+Type: bulleted_list_item, Text: 9513028 Matematik I | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: BB | Katsayı: 3.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 9513029 Fizik I | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: BA | Katsayı: 3.5 | Durum: Başarılı
+Type: bulleted_list_item, Text: 9901012 Türk Dili I (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: BA | Katsayı: 3.5 | Durum: Başarılı (Eşleştirilmiş UE)
+Type: bulleted_list_item, Text: 9903365 İngilizce I (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 9905013 Atatürk İlkeleri ve İnkılap Tarihi I (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Eşleştirilmiş UE)
+Type: bulleted_list_item, Text: 1307082 Programlama Laboratuvarı- I | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: paragraph, Text: 2. Yarıyıl
+Type: bulleted_list_item, Text: 1307086 Algoritma ve Programlama-II | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: FF | Katsayı: 0.0 | Durum: Başarısız
+Type: bulleted_list_item, Text: 9513032 Matematik II | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: N | Katsayı: 0.0 | Durum: Başarısız
+Type: bulleted_list_item, Text: 1307002 Yönetim Bilişim Sistemleri | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: AA | Katsayı: 4.0 | Durum: Başarılı
+Type: bulleted_list_item, Text: 1307005 Lineer Cebir | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 1307087 Programlama Laboratuvarı-II | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: DC | Katsayı: 1.5 | Durum: Başarılı
+Type: bulleted_list_item, Text: 9513045 Fizik II | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: CB | Katsayı: 2.5 | Durum: Başarılı
+Type: bulleted_list_item, Text: 9901013 Türk Dili II (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: CB | Katsayı: 2.5 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 9903367 İngilizce II (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 9905014 Atatürk İlkeleri ve İnkılap Tarihi II (UE) | Statü: Zorunlu | Dil: Türkçe | AKTS: 2 | Not: CC | Katsayı: 2.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 9912002 Kariyer Planlama | Statü: Zorunlu | Dil: Türkçe | AKTS: 0 | Not: G | Katsayı: 0.0 | Durum: Başarılı (Muafiyet Notu)
+Type: paragraph, Text: 3. Yarıyıl
+Type: bulleted_list_item, Text: 1307008 İstatistik ve Olasılık | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: BB | Katsayı: 3.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 1307113 Nesne Yönelimli Programlama | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: DC | Katsayı: 1.5 | Durum: Başarılı
+Type: bulleted_list_item, Text: 1307015 İşletme Ekonomisi | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 1307099 Elektrik Elektronik Devreler | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 9513035 Diferansiyel Denklemler | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 1307053 Mobil Uygulama Geliştirme | Statü: Teknik Seçmeli | Dil: Türkçe | AKTS: 5 | Not: FD | Katsayı: 0.5 | Durum: Başarısız
+Type: bulleted_list_item, Text: 9511001 Bağımlılık ve Bağımlılıkla Mücadele | Statü: Teknik Seçmeli | Dil: Türkçe | AKTS: 3 | Not: AA | Katsayı: 4.0 | Durum: Başarılı
+Type: bulleted_list_item, Text: 1307055 Nanoteknolojiye Giriş | Statü: Teknik Seçmeli | Dil: Türkçe | AKTS: 5 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 8205049 Toplumsal Sorumluluk Projesi | Statü: Üniversite Seçmeli I | Dil: Türkçe | AKTS: 4 | Not: AA | Katsayı: 4.0 | Durum: Başarılı (ÜSD)
+Type: bulleted_list_item, Text: Alınmayan Seçmeliler: 1307100 React-Native Framework ile Mobil Prog. (5 AKTS), 1307105 Linux İşletim Sistemi (5 AKTS), 9513067 Endüstride Dijital Dönüşüm (5 AKTS)
+Type: paragraph, Text: 4. Yarıyıl
+Type: bulleted_list_item, Text: 1307090 Sayısal Analiz | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: FF | Katsayı: 0.0 | Durum: Başarısız
+Type: bulleted_list_item, Text: 1307114 Mantık Devreleri | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: FF | Katsayı: 0.0 | Durum: Başarısız
+Type: bulleted_list_item, Text: 1307117 Veritabanı Yönetim Sistemleri | Statü: Zorunlu | Dil: Türkçe | AKTS: 6 | Not: FF | Katsayı: 0.0 | Durum: Başarısız
+Type: bulleted_list_item, Text: 1307115 Veri Yapıları ve Algoritmalar | Statü: Zorunlu | Dil: Türkçe | AKTS: 5 | Not: CB | Katsayı: 2.5 | Durum: Başarılı
+Type: bulleted_list_item, Text: 1307116 Teknik İngilizce | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: BB | Katsayı: 3.0 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 1307047 Adli Bilişim | Statü: Teknik Seçmeli | Dil: Türkçe | AKTS: 5 | Not: AA | Katsayı: 4.0 | Durum: Başarılı
+Type: bulleted_list_item, Text: 8207077 Türkiye İktisat Tarihi | Statü: Üniversite Seçmeli II | Dil: Türkçe | AKTS: 4 | Not: AA | Katsayı: 4.0 | Durum: Başarılı (ÜSD)
+Type: bulleted_list_item, Text: Alınmayan Seçmeliler: 1307039 Görsel Prog. (5 AKTS), 1307044 Kullanıcı Arayüz Tasarımı (5 AKTS), 1307045 Paralel/Dağıtık Sistemler (5 AKTS), 1307109 Python Prog. (5 AKTS), 1307133 Dijital Okuryazarlık (5 AKTS), 1307134 Blockchain (5 AKTS)
+Type: paragraph, Text: 5. Yarıyıl
+Type: bulleted_list_item, Text: 1307119 Ayrık Matematik | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: BA | Katsayı: 3.5 | Durum: Başarılı (Muafiyet Notu)
+Type: bulleted_list_item, Text: 1307009 Yönetim ve Organizasyon | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 1307019 Bilişim Sistemleri Analizi ve Tasarımı | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 1307118 Web Tasarımı | Statü: Zorunlu | Dil: Türkçe | AKTS: 4 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: 9513062 Staj- I | Statü: Zorunlu | Dil: Türkçe | AKTS: 3 | Not: KK | Katsayı: 0.0 | Durum: Aktif Dönem Alınan Ders
+Type: bulleted_list_item, Text: Planlanan Zorunlu Dersler (Henüz Alınmadı): 1307017 Bilgisayar Mimari ve Org. (4 AKTS), 1307094 Yazılım Geliştirme Lab-I (3 AKTS)
+Type: bulleted_list_item, Text: Planlanan Seçmeliler (Henüz Alınmadı): E-Ticaret (5), Veri Haberleşmesi (5), Sinyal ve Sistemler (5), Mikroişlemciler (5), Metin Madenciliği (5), Algoritma Analizi (5), Sanallaştırma (5), Otomata Teorisi (5), Ses İşleme (5)
+Type: paragraph, Text: 6. Yarıyıl (Gelecek Dönem)
+Type: paragraph, Text: GÜNCELLENECEK
+Type: bulleted_list_item, Text: Planlanan Zorunlu Dersler: 1307023 İşletim Sistemleri (4), 1307026 Bilişim Sistemleri ve Güvenliği (4), 1307095 Yazılım Geliştirme Lab-II (3), 1307121 Web Programlama (4), 1307122 Bilgisayar Ağları (5)
+Type: paragraph, Text: 7. Yarıyıl (Gelecek Dönem)
+Type: paragraph, Text: GÜNCELLENECEK
+Type: bulleted_list_item, Text: Planlanan Zorunlu Dersler: 9513048 Bitirme Projesi - A (3), Üniversite Seçmeli III (4)
+Type: paragraph, Text: 8. Yarıyıl (Gelecek Dönem)
+Type: paragraph, Text: GÜNCELLENECEK
+Type: bulleted_list_item, Text: Planlanan Zorunlu Dersler: 9513049 Bitirme Projesi - B (3), 9513063 Staj - II (3)
