@@ -1,4 +1,5 @@
 import os
+import re
 from openai import AsyncOpenAI
 from config import DEEPSEEK_API_KEY, NOTION_DAILY_PAGE_ID
 import notion_service
@@ -86,17 +87,30 @@ async def process_free_text(message: str, chat_id: int) -> str:
     
     mappings_str = "\n".join([f"- {alias}: {page_id}" for alias, page_id in mappings.items()])
     
+    active_ctx = ""
+    if chat_id in active_courses:
+        alias, page_id = active_courses[chat_id]
+        local_content = memory_service.get_course_memory(alias)
+        if local_content:
+            # Sadece outline'ı vermek routing için yeterli
+            outline_match = re.search(r"## Topic Outline.*?(?=## Synced Cache|\Z)", local_content, re.DOTALL)
+            if outline_match:
+                active_ctx = f"Aktif Ders: {alias}\n{outline_match.group(0)}"
+    
     intent_extraction_prompt = f"""Kullanıcının aşağıdaki mesajının niyetini analiz et.
 Elimizde şu Notion sayfaları ve ID'leri var:
 {mappings_str if mappings else "Yok"}
 
+{f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""}
+
 Görev:
-1. Mesaj yukarıdaki ders/sayfalardan biriyle doğrudan ilgiliyse: SADECE "ID: <sayfa_id>|ALIAS: <ders_adi>" döndür.
-2. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
-3. Mesaj sohbet veya önceki bağlama yönelik bir takip sorusu (Örn: "peki 5. hafta neydi?") ise: SADECE "NO_SEARCH" döndür.
+1. Mesaj yepyeni bir derse geçiş ise: SADECE "ID: <sayfa_id>|ALIAS: <ders_adi>" döndür.
+2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
+3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
+4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
-SADECE istenilen formatta yanıt ver."""
+SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
 
     search_result = "NO_SEARCH"
     try:
@@ -117,19 +131,38 @@ SADECE istenilen formatta yanıt ver."""
         page_id = parts[0].strip()
         alias = parts[1].strip() if len(parts) > 1 else page_id
         
-        # Odaya/Session'a dersi kaydet
         active_courses[chat_id] = (alias, page_id)
         
-        # Önce Yerel Bellekten Oku
         local_content = memory_service.get_course_memory(alias)
         if local_content:
-            logger.info(f"Yerel bellekten yüklendi (API'ye gidilmedi): {alias}")
+            logger.info(f"Yerel bellekten yüklendi: {alias}")
             notion_context = f"\n\n[Sistem Notu: Yerel Bellek '{alias}' İçeriği:]\n{local_content}"
         else:
-            logger.info(f"Yerel bellekte yok, Notion API'den çekiliyor: {alias}")
+            logger.info(f"Yerel bellekte yok, Notion API'den iskelet oluşturuluyor: {alias}")
+            # Notion'dan iskelet üretimi
             content = await notion_service.get_cached_page_content(page_id)
-            memory_service.save_course_memory(alias, content)
-            notion_context = f"\n\n[Sistem Notu: Notion API '{alias}' İçeriği:]\n{content}"
+            # Gerçekte blok outline'ı için Notion API çağrısı yapmalıyız, şimdilik tüm içeriği alıp delta olarak iskelete yazalım
+            skeleton = memory_service.create_skeleton_cache(alias, page_id)
+            memory_service.delta_append_cache(alias, content)
+            
+            # Yeniden belleği al
+            local_content = memory_service.get_course_memory(alias)
+            notion_context = f"\n\n[Sistem Notu: Yeni Çekilen Bellek '{alias}' İçeriği:]\n{local_content}"
+            
+    elif search_result.startswith("FETCH_BLOCK:"):
+        block_id = search_result.replace("FETCH_BLOCK:", "").strip()
+        logger.info(f"Cache Miss (Lazy Fetch): Block ID {block_id} çekiliyor.")
+        
+        # Sadece belirli bir bloğu Notion'dan çek
+        fetched_block_content = await notion_service.get_cached_page_content(block_id, max_depth=3)
+        
+        if chat_id in active_courses:
+            alias, page_id = active_courses[chat_id]
+            # Çekilen veriyi auto-writeback ile cache'e delta olarak ekle
+            updated_memory = memory_service.delta_append_cache(alias, fetched_block_content)
+            notion_context = f"\n\n[Sistem Notu: Aktif Bağlam '{alias}' ve Yeni Eklenti:]\n{updated_memory}"
+        else:
+            notion_context = f"\n\n[Sistem Notu: Notion'dan Özel Çekim:]\n{fetched_block_content}"
             
     elif search_result.startswith("SEARCH:"):
         query = search_result.replace("SEARCH:", "").strip()
@@ -137,16 +170,15 @@ SADECE istenilen formatta yanıt ver."""
         content = await notion_service.search_notion(query)
         notion_context = f"\n\n[Sistem Notu: Arama sonuçları:]\n{content}"
         
-    elif search_result == "NO_SEARCH":
-        # Takip sorusu ise session'daki aktif dersi yerel bellekten yükle!
+    elif search_result == "NO_SEARCH" or search_result == "":
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
-            logger.info(f"Takip Sorusu Algılandı. Aktif bağlam yükleniyor: {alias}")
+            logger.info(f"Takip Sorusu / Cache Hit: Aktif bağlam yükleniyor: {alias}")
             local_content = memory_service.get_course_memory(alias)
             if not local_content:
-                # Emniyet kemeri
                 content = await notion_service.get_cached_page_content(page_id)
-                local_content = memory_service.save_course_memory(alias, content)
+                memory_service.create_skeleton_cache(alias, page_id)
+                local_content = memory_service.delta_append_cache(alias, content)
             notion_context = f"\n\n[Sistem Notu: Aktif Bağlam '{alias}' İçeriği:]\n{local_content}"
     
     system_prompt = build_base_system_prompt()
@@ -191,8 +223,9 @@ async def process_ders_command(ders_adi: str, chat_id: int) -> str:
         else:
             logger.info(f"/ders komutu: Notion API'den çekiliyor -> {alias}")
             content = await notion_service.get_cached_page_content(page_id)
-            memory_service.save_course_memory(alias, content)
-            system_prompt += f"\n\n[Sistem Notu: Notion API '{alias}' içeriği:]\n{content}"
+            memory_service.create_skeleton_cache(alias, page_id)
+            local_content = memory_service.delta_append_cache(alias, content)
+            system_prompt += f"\n\n[Sistem Notu: Notion API '{alias}' içeriği:]\n{local_content}"
     else:
         content = await notion_service.search_notion(ders_adi)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' için arama sonuçları:]\n{content}"
@@ -201,25 +234,24 @@ async def process_ders_command(ders_adi: str, chat_id: int) -> str:
     return await generate_response(chat_id, prompt, system_prompt)
 
 async def process_sync_command(ders_adi: str, chat_id: int) -> str:
-    """Belirli bir dersi (veya tümünü) Notion'dan zorla çekip yerel belleği ezer."""
     identity_content = memory_service.get_user_memory()
     mappings = notion_service.extract_page_mappings(identity_content)
     
     if not ders_adi or ders_adi.lower() == "tümü" or ders_adi.lower() == "all":
-        # Sync All
         results = []
         for alias, pid in mappings.items():
             content = await notion_service.get_cached_page_content(pid)
-            memory_service.save_course_memory(alias, content)
+            memory_service.create_skeleton_cache(alias, pid)
+            memory_service.delta_append_cache(alias, content)
             results.append(f"✅ {alias}")
         return "Tüm dersler senkronize edildi ve yerel belleğe yazıldı:\n" + "\n".join(results)
     
-    # Sync specific
     ders_adi_lower = ders_adi.lower()
     for alias, pid in mappings.items():
         if ders_adi_lower in alias or alias in ders_adi_lower:
             content = await notion_service.get_cached_page_content(pid)
-            memory_service.save_course_memory(alias, content)
+            memory_service.create_skeleton_cache(alias, pid)
+            memory_service.delta_append_cache(alias, content)
             return f"✅ '{alias}' dersi başarıyla Notion ile senkronize edildi ve yerel belleğe kaydedildi."
             
     return f"❌ '{ders_adi}' bulunamadı. Lütfen kayıtlı ders adlarından birini girin."

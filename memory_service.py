@@ -1,6 +1,7 @@
 import os
 import re
 import logging
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
@@ -16,13 +17,9 @@ def sanitize_filename(name: str) -> str:
     return f"{name}.md"
 
 def clean_garbage_text(content: str) -> str:
-    # Remove "about:blank"
     content = re.sub(r'about:blank', '', content)
-    # Remove timestamps like "9/13/26, 8:24 PM"
     content = re.sub(r'\d{1,2}/\d{1,2}/\d{2,4},\s*\d{1,2}:\d{2}\s*(?:AM|PM)', '', content)
-    # Remove page numbers like "1/3", "2/3"
     content = re.sub(r'^\s*\d+/\d+\s*$', '', content, flags=re.MULTILINE)
-    # Remove multiple empty lines
     content = re.sub(r'\n{3,}', '\n\n', content)
     return content.strip()
 
@@ -34,7 +31,60 @@ def get_course_memory(alias: str) -> str:
             return f.read()
     return None
 
+def create_skeleton_cache(alias: str, page_id: str, outline_map: dict = None) -> str:
+    """Belirli bir ders için skeleton dosyasını oluşturur."""
+    filename = sanitize_filename(alias)
+    filepath = os.path.join(COURSES_DIR, filename)
+    
+    outline_md = "## Topic Outline\n"
+    if outline_map:
+        for topic, b_id in outline_map.items():
+            outline_md += f"- {topic} (Block ID: {b_id})\n"
+    else:
+        outline_md += "- [Outline tespit edilemedi, tam sayfa senkronize edilecek]\n"
+        
+    skeleton_content = f"""# {alias.upper()}
+
+| Ders Kodu | Akademisyen | AKTS | Vize/Final % | Notion Page ID |
+| --- | --- | --- | --- | --- |
+| {alias} | - | - | - | {page_id} |
+
+{outline_md}
+
+## Synced Cache
+<!-- Notion'dan çekilen dinamik notlar buraya delta olarak eklenecek -->
+"""
+    with open(filepath, 'w', encoding='utf-8') as f:
+        f.write(skeleton_content)
+    logger.info(f"[SKELETON CREATED] {filename}")
+    return skeleton_content
+
+def delta_append_cache(alias: str, content: str) -> str:
+    """Synced Cache bölümünün altına delta (eklenti) yapar."""
+    filename = sanitize_filename(alias)
+    filepath = os.path.join(COURSES_DIR, filename)
+    
+    clean_content = clean_garbage_text(content)
+    today = datetime.now().strftime('%Y-%m-%d')
+    append_block = f"\n\n### [Auto-Synced: {today}]\n{clean_content}\n"
+    
+    if not os.path.exists(filepath):
+        # Eğer skeleton bile yoksa doğrudan kaydet
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write(f"# {alias.upper()}\n## Synced Cache\n{append_block}")
+        return append_block
+        
+    with open(filepath, 'a', encoding='utf-8') as f:
+        f.write(append_block)
+        
+    logger.info(f"[DELTA APPEND] {filename} dosyasına eklendi.")
+    
+    # Yeni dosya halini döndür
+    with open(filepath, 'r', encoding='utf-8') as f:
+        return f.read()
+
 def save_course_memory(alias: str, content: str) -> str:
+    # Geriye dönük uyumluluk için (tamamen üzerine yazan fonksiyon)
     filename = sanitize_filename(alias)
     filepath = os.path.join(COURSES_DIR, filename)
     clean_content = clean_garbage_text(content)
@@ -49,7 +99,6 @@ def get_user_memory() -> str:
         with open(filepath, 'r', encoding='utf-8') as f:
             return f.read()
     
-    # Fallback to older identity.md and memory.md if user_memory.md doesn't exist
     base_dir = os.path.dirname(os.path.abspath(__file__))
     identity_path = os.path.join(base_dir, "identity.md")
     memory_path = os.path.join(base_dir, "memory.md")
@@ -60,11 +109,7 @@ def get_user_memory() -> str:
     if os.path.exists(memory_path):
         with open(memory_path, 'r', encoding='utf-8') as f:
             content += f.read()
-    
-    # Save it to new location
+            
     with open(filepath, 'w', encoding='utf-8') as f:
         f.write(content)
-        
     return content
-
-
