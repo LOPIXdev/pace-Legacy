@@ -20,8 +20,8 @@ def add_to_history(chat_id: int, role: str, content: str):
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
     chat_histories[chat_id].append({"role": role, "content": content})
-    if len(chat_histories[chat_id]) > 20:
-        chat_histories[chat_id] = chat_histories[chat_id][-20:]
+    if len(chat_histories[chat_id]) > 10:
+        chat_histories[chat_id] = chat_histories[chat_id][-10:]
 
 from datetime import datetime
 
