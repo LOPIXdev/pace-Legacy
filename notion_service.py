@@ -162,7 +162,7 @@ async def query_database(client, db_id: str, indent: str) -> str:
             
     return "\n".join(lines)
 
-async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int = 7) -> str:
+async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int = 15) -> str:
     """Derinlemesine Recursive Block Traversal - Tüm kenar durumlarını çözer."""
     if depth > max_depth:
         return ""
@@ -279,7 +279,7 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
                 
     return "\n".join(content)
 
-async def get_cached_page_content(page_id: str, max_depth: int = 10) -> str:
+async def get_cached_page_content(page_id: str, max_depth: int = 15) -> str:
     current_time = time.time()
     if page_id in page_cache:
         content, timestamp = page_cache[page_id]

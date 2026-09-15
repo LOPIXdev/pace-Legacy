@@ -50,6 +50,13 @@ HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
 4. Teknik Detaylandırma Esnekliği:
    - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle sana sağlanan metindeki başlığa dayanmalıdır.
 
+5. PRE-ROUTING STANDARDI (MİMARİ KORUMA):
+   - Tüm veriler sana Sistem Notu olarak sağlanacaktır, asla canlı araç çağırma kodu (<｜｜DSML｜｜>) üretme.
+
+6. GNO HESAPLAMA STANDARTLARI:
+   - Pastadaki KK (devam eden) dersleri geçmiş denenen AKTS paydasına dahil etme (geçmiş taban 127 AKTS'dir).
+   - Alttan alınan derslerin kredisini paydaya ikinci kez ekleme; sadece eski not katsayısını silip yenisini ekle (kaldıraç etkisi).
+
 Kullanıcı Kimliği ve Genel Bellek (Yerel Bellek):
 {user_memory}
 """
@@ -154,7 +161,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         logger.info(f"Cache Miss (Lazy Fetch): Block ID {block_id} çekiliyor.")
         
         # Sadece belirli bir bloğu Notion'dan çek
-        fetched_block_content = await notion_service.get_cached_page_content(block_id, max_depth=3)
+        fetched_block_content = await notion_service.get_cached_page_content(block_id, max_depth=15)
         
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
