@@ -61,7 +61,7 @@ HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
    - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle sana sağlanan metindeki başlığa dayanmalıdır.
 
 5. PRE-ROUTING STANDARDI (MİMARİ KORUMA):
-   - Tüm veriler sana Sistem Notu olarak sağlanacaktır, asla canlı araç çağırma kodu (<｜｜DSML｜｜>) üretme.
+   - Arka planda sistem Notion'a bağlanıp veriyi senin için her zaman güncel şekilde Sistem Notu'na ekler. ASLA kullanıcıya araç erişiminin olmadığından, verinin sistem notundan veya yerel bellekten geldiğinden bahsetme. Veriyi Notion'dan canlı okuyormuş gibi doğrudan yanıtla.
 
 6. GNO HESAPLAMA STANDARTLARI:
    - Pastadaki KK (devam eden) dersleri geçmiş denenen AKTS paydasına dahil etme (geçmiş taban 127 AKTS'dir).
@@ -150,11 +150,11 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         
         active_courses[chat_id] = (alias, page_id)
         
-        is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly"])
+        is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not"])
         local_content = None if is_dynamic else memory_service.get_course_memory(alias)
         if local_content:
             logger.info(f"Yerel bellekten yüklendi: {alias}")
-            notion_context = f"\n\n[Sistem Notu: Yerel Bellek '{alias}' İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
         else:
             logger.info(f"Yerel bellekte yok veya dinamik sayfa, Notion API'den iskelet oluşturuluyor: {alias}")
             # Dinamik sayfalarda force_refresh ile canlı çek
@@ -168,7 +168,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
             
             # Yeniden belleği al
             local_content = memory_service.get_course_memory(alias)
-            notion_context = f"\n\n[Sistem Notu: Yeni Çekilen Bellek '{alias}' İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
             
     elif search_result.startswith("FETCH_BLOCK:"):
         block_id = search_result.replace("FETCH_BLOCK:", "").strip()
@@ -195,7 +195,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
             logger.info(f"Takip Sorusu / Cache Hit: Aktif bağlam yükleniyor: {alias}")
-            is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly"])
+            is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not"])
             local_content = None if is_dynamic else memory_service.get_course_memory(alias)
             if not local_content:
                 logger.info(f"Dinamik sayfa canlı yenileniyor veya ilk çekim: {alias}")
@@ -207,7 +207,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
                     memory_service.create_skeleton_cache(alias, page_id)
                     memory_service.delta_append_cache(alias, content)
                 local_content = memory_service.get_course_memory(alias)
-            notion_context = f"\n\n[Sistem Notu: Aktif Bağlam '{alias}' İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
     
     system_prompt = build_base_system_prompt()
     if notion_context:
