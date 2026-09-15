@@ -111,7 +111,7 @@ Elimizde şu Notion sayfaları ve ID'leri var:
 ctx_text = f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""
 
 Görev:
-1. Mesaj yepyeni bir derse geçiş ise: SADECE "ID: <sayfa_id>|ALIAS: <ders_adi>" döndür.
+1. Mesaj, elimizdeki Notion sayfalarından (ders, plan, transkript vb.) HERHANGİ BİRİYLE anlamsal olarak ilgiliyse veya o sayfaya geçişi ifade ediyorsa: SADECE "ID: <sayfa_id>|ALIAS: <sayfa_adi>" döndür.
 2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.

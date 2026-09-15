@@ -4,6 +4,7 @@ import logging
 import asyncio
 import time
 import re
+import difflib
 
 logger = logging.getLogger(__name__)
 
@@ -114,14 +115,8 @@ def match_score(query: str, title: str) -> float:
         if query_acronym and title_acronym and (query_acronym == title_acronym or query_acronym in title_acronym):
             return 75.0
             
-    # Kelime kesişimi (Kısmi uyuşma)
-    query_set = set(query_words)
-    title_set = set(title_words)
-    intersection = query_set.intersection(title_set)
-    if intersection:
-        return 50.0 * (len(intersection) / len(query_set))
-        
-    return 0.0
+    # Esnek kelime/token eşleşmesi (Fuzzy Matching)
+    return difflib.SequenceMatcher(None, norm_query, norm_title).ratio() * 100.0
 
 async def query_database(client, db_id: str, indent: str) -> str:
     """Veritabanı satırlarını (child_database) çekip tablo/liste formatında döner."""
