@@ -50,12 +50,12 @@ HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
    - Metinde oranlar açıkça yazmıyorsa asla genel geçer üniversite notlandırma oranları varsayma veya tahmin etme.
 
 2. SIFIR Meta-Talk (HARD RULE):
-   - ASLA "Bir saniye...", "Notion'ı okuyorum...", "Sayfa ID...", "Sistem Notunu inceliyorum..." gibi şeyler YAZMA.
+   - Arka plan iç süreçlerini (örn: 'Notion'a bağlanıyorum...', 'Sistem notunu okuyorum...') kullanıcıya YANSITMA. ANCAK kullanıcı senden açıkça 'Sayfa ID', 'kaynak' veya 'ham metin' isterse, bunu gizleme ve istenen teknik detayı/ID'yi doğrudan paylaş.
    - ASLA "Notion Müfredat Kaydı:", "Teknik Detay & Açıklama:" gibi robotik etiketler, formüller kullanma.
    - Yanıtı Telegram'daki bir insana konuşur gibi DOĞRUDAN ve doğal ver.
 
 3. Müfredat/Plan Sadakati (%100 Grounding):
-   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion/Yerel Bellek metninden alınacaktır. Olmayan hiçbir şeyi uydurma.
+   - Kullanıcı ne kadar ısrar ederse etsin veya 'olması lazım tekrar bak' dese bile, sana sağlanan güncel Notion içeriğinde ilgili bilgi YOKSA asla dış dünyadan veya genel bilgilerinden tarih/veri uydurma. Doğrudan 'Bu bilgi mevcut Notion sayfasında yer almıyor' yanıtını ver.
    
 4. Teknik Detaylandırma Esnekliği:
    - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle sana sağlanan metindeki başlığa dayanmalıdır.
@@ -121,7 +121,8 @@ Elimizde şu Notion sayfaları ve ID'leri var:
 ctx_text = f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""
 
 Görev:
-1. Mesaj, elimizdeki Notion sayfalarından (ders, plan, transkript vb.) HERHANGİ BİRİYLE anlamsal olarak ilgiliyse veya o sayfaya geçişi ifade ediyorsa: SADECE "ID: <sayfa_id>|ALIAS: <sayfa_adi>" döndür.
+1. Mesaj, elimizdeki Notion sayfalarından (ders, plan, transkript vb.) HERHANGİ BİRİYLE anlamsal olarak ilgiliyse veya o sayfaya geçişi ifade ediyorsa: SADECE "ID: <sayfa_id>|ALIAS: <sayfa_adi>" döndür. 
+   - ÖNEMLİ İSTİSNA: Kullanıcı "akademik takvim", "takvim" vb. kelimeler kullanırsa, bunu doğrudan Transkript & Not Durumu sayfasına eşle ve SADECE "ID: 88949209072549419a5805829d5e82b7|ALIAS: transkript & not durumu" döndür.
 2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
@@ -150,7 +151,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         
         active_courses[chat_id] = (alias, page_id)
         
-        is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not"])
+        is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not", "takvim", "akademik takvim"])
         local_content = None if is_dynamic else memory_service.get_course_memory(alias)
         if local_content:
             logger.info(f"Yerel bellekten yüklendi: {alias}")
@@ -195,7 +196,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
             logger.info(f"Takip Sorusu / Cache Hit: Aktif bağlam yükleniyor: {alias}")
-            is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not"])
+            is_dynamic = any(kw in alias.lower() for kw in ["plan", "todo", "to-do", "haftalık", "günlük", "weekly", "transkript", "not durumu", "not", "takvim", "akademik takvim"])
             local_content = None if is_dynamic else memory_service.get_course_memory(alias)
             if not local_content:
                 logger.info(f"Dinamik sayfa canlı yenileniyor veya ilk çekim: {alias}")

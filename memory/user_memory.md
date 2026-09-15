@@ -56,7 +56,7 @@
 
 ## 4. Notion Mimari Routing & Read-Repair Önbellek Protokolü
 - **Kök Dizin (Root Node P0):** `66032944f8cb49a4b914d6cf14b8d291` (PACE Ana Sayfa)
-- **Transkript & Not Durumu Page ID:** `88949209072549419a5805829d5e82b7`
+- **Transkript, Güncel Not Durumu, Akademik Takvim Page ID:** `88949209072549419a5805829d5e82b7`
 - **Haftalık & Günlük Planlar (PLANS-WEEKLY) Page ID:** `7b5e50e32d0b44d5bfef85af63310b05`
 - **Doğrudan Erişim İlkesi (Direct Page ID Match):** 
   - Notion API üzerinde genel kelime araması (`notion.search`) yapılmayacaktır.

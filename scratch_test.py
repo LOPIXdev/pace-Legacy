@@ -17,7 +17,7 @@ Görev:
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
 
-Mesaj: "güncel not durumu sayfasını anlık notiondan oku"
+Mesaj: "olması lazım notiondan bak akademik takvime"
 SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
     
     response = await client.chat.completions.create(model='deepseek-chat', messages=[{'role': 'user', 'content': intent_extraction_prompt}], temperature=0.0)
