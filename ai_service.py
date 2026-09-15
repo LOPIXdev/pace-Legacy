@@ -130,6 +130,7 @@ Görev:
 2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Kullanıcı açıkça bir Notion sayfasına analiz/not/yazı eklenmesini (yazılmasını) istediğinde: SADECE "APPEND_PAGE: <page_id>|CONTENT_TYPE: <konu/analiz>" döndür.
+  - ÖNEMLİ İSTİSNA: Kullanıcı "buraya yaz", "sohbete yaz", "Notion'a değil", "Notion'a yazma", "ekrana yaz" gibi ifadeler kullanıyorsa KESİNLİKLE APPEND_PAGE döndürme! Doğrudan "NO_SEARCH" döndür.
 5. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
