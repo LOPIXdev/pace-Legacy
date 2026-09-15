@@ -10,6 +10,25 @@ COURSES_DIR = os.path.join(MEMORY_DIR, "courses")
 
 os.makedirs(COURSES_DIR, exist_ok=True)
 
+def clear_local_caches():
+    count = 0
+    if os.path.exists(COURSES_DIR):
+        for filename in os.listdir(COURSES_DIR):
+            if filename.endswith(".md"):
+                filepath = os.path.join(COURSES_DIR, filename)
+                try:
+                    os.remove(filepath)
+                    count += 1
+                except Exception as e:
+                    logger.error(f"Yerel önbellek silinemedi ({filename}): {e}")
+    logger.info(f"{count} adet yerel önbellek dosyası temizlendi.")
+    return count
+
+def clear_all_caches():
+    import notion_service
+    notion_service.clear_cache()
+    clear_local_caches()
+    
 def sanitize_filename(name: str) -> str:
     name = name.lower()
     name = re.sub(r'[^a-z0-9ğüşıöç_]', '_', name)

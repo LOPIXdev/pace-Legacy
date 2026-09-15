@@ -3,6 +3,7 @@ from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
 from config import TELEGRAM_BOT_TOKEN
 import ai_service
+import memory_service
 
 # Logging yapılandırması
 logging.basicConfig(
@@ -17,7 +18,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Merhaba! Ben Pace, Akademik Yönetim ve Not Asistanın.\n\n"
         "Kullanabileceğin komutlar:\n"
         "/bugun - Günlük planlama sayfanı özetler.\n"
-        "/ders <ders_adi> - İlgili dersin notlarını ve eksik konularını getirir.\n\n"
+        "/ders <ders_adi> - İlgili dersin notlarını ve eksik konularını getirir.\n"
+        "/refresh - Önbelleği temizler ve canlı Notion verisi çeker.\n\n"
         "Bunlar dışında bana doğal dille sorular sorabilirsin, senin için Notion'dan gerekli verileri bulup yanıtlayacağım."
     )
     await update.message.reply_text(welcome_text)
@@ -68,6 +70,15 @@ async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /sync: {e}")
         await update.message.reply_text("Senkronizasyon sırasında bir hata oluştu.")
 
+async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the /refresh or /clear_cache command."""
+    try:
+        memory_service.clear_all_caches()
+        await update.message.reply_text("Önbellek ve yerel hafıza temizlendi! Bir sonraki sorgunda canlı Notion verisi çekilecek.")
+    except Exception as e:
+        logger.error(f"Error in /refresh: {e}")
+        await update.message.reply_text("Önbellek temizlenirken bir hata oluştu.")
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle normal free-text messages."""
     text = update.message.text
@@ -95,6 +106,8 @@ def main():
     application.add_handler(CommandHandler("bugun", bugun_command))
     application.add_handler(CommandHandler("ders", ders_command))
     application.add_handler(CommandHandler("sync", sync_command))
+    application.add_handler(CommandHandler("refresh", refresh_command))
+    application.add_handler(CommandHandler("clear_cache", refresh_command))
 
     # Serbest metin mesaj işleyicisi (Komutlar hariç her şey)
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))

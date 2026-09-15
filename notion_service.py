@@ -14,6 +14,10 @@ BASE_URL = "https://api.notion.com/v1"
 page_cache = {}
 CACHE_TTL = 900 
 
+def clear_cache():
+    page_cache.clear()
+    logger.info("Notion in-memory önbelleği temizlendi.")
+
 def get_headers():
     return {
         "Authorization": f"Bearer {NOTION_API_KEY}",
