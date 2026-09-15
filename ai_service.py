@@ -2,6 +2,7 @@ import os
 from openai import AsyncOpenAI
 from config import DEEPSEEK_API_KEY, NOTION_DAILY_PAGE_ID
 import notion_service
+import memory_service
 import logging
 
 logger = logging.getLogger(__name__)
@@ -11,29 +12,8 @@ client = AsyncOpenAI(
     base_url="https://api.deepseek.com"
 )
 
-identity_cache = None
-memory_cache = None
 chat_histories = {} 
-
-def read_local_file(filename: str) -> str:
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    filepath = os.path.join(base_dir, filename)
-    if os.path.exists(filepath):
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return f.read()
-    return ""
-
-def get_identity_content() -> str:
-    global identity_cache
-    if identity_cache is None:
-        identity_cache = read_local_file("identity.md")
-    return identity_cache
-
-def get_memory_content() -> str:
-    global memory_cache
-    if memory_cache is None:
-        memory_cache = read_local_file("memory.md")
-    return memory_cache
+active_courses = {} # chat_id -> (alias, page_id)
 
 def add_to_history(chat_id: int, role: str, content: str):
     if chat_id not in chat_histories:
@@ -46,17 +26,17 @@ def get_history(chat_id: int) -> list:
     return chat_histories.get(chat_id, [])
 
 def build_base_system_prompt() -> str:
-    identity_content = get_identity_content()
-    memory_content = get_memory_content()
+    user_memory = memory_service.get_user_memory()
     
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
 HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
 
-1. KESİN SAYISAL UYDURMA YASAĞI (ZERO-GUESSING GUARDRAIL - ASLA İHLAL ETME!):
-   - SAYISAL VERİ VE ORAN UYDURMAK KESİNLİKLE YASAKTIR.
-   - Notion Markdown metninde %30, %50, %20 gibi spesifik oranlar açıkça YAZMIYORSA, asla genel geçer üniversite notlandırma oranları varsayma veya tahmin etme.
-   - Metinde "Yarıyıl İçi %60, Final %40" yazıyorsa BİREBİR bu ifadeleri aktar. Metinde oran yoksa doğrudan "Notion kaydında oran belirtilmemiş" de.
+1. KESİN SAYISAL UYDURMA YASAĞI (STRICT GROUNDING GUARDRAIL - ASLA İHLAL ETME!):
+   - Sana sağlanan yerel bellek (local memory) veya Notion bağlamı içindeki veriler TEK GERÇEKTİR (Ground Truth).
+   - Ders konuları, haftalık izlence veya sınav yüzdeleri bağlamda yoksa KESİNLİKLE kendi genel kültüründen veya dış kaynaklardan tahmin yürütme.
+   - Aranan bilgi yoksa doğrudan 'Bu bilgi ders izlencesinde yer almamaktadır' de.
+   - Metinde oranlar açıkça yazmıyorsa asla genel geçer üniversite notlandırma oranları varsayma veya tahmin etme.
 
 2. SIFIR Meta-Talk (HARD RULE):
    - ASLA "Bir saniye...", "Notion'ı okuyorum...", "Sayfa ID...", "Sistem Notunu inceliyorum..." gibi şeyler YAZMA.
@@ -64,16 +44,13 @@ HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
    - Yanıtı Telegram'daki bir insana konuşur gibi DOĞRUDAN ve doğal ver.
 
 3. Müfredat/Plan Sadakati (%100 Grounding):
-   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion metninden alınacaktır. Notion'da olmayan hiçbir şeyi uydurma.
+   - Ders müfredatı, haftalık konular, sınavlar vs. SADECE sana verilen Notion/Yerel Bellek metninden alınacaktır. Olmayan hiçbir şeyi uydurma.
    
 4. Teknik Detaylandırma Esnekliği:
-   - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle Notion metnindeki başlığa dayanmalıdır.
+   - Kullanıcı teknik açıklama veya kod örneği isterse, kendi genel yazılım/teknik bilgini kullanarak detaylandır. Ancak ana konu bağlamı kesinlikle sana sağlanan metindeki başlığa dayanmalıdır.
 
-Kullanıcı Kimliği / Akademik Durumu:
-{identity_content}
-
-Hafıza / Dinamik Tercihler:
-{memory_content}
+Kullanıcı Kimliği ve Genel Bellek (Yerel Bellek):
+{user_memory}
 """
 
 async def generate_response(chat_id: int, prompt: str, system_context: str) -> str:
@@ -88,7 +65,7 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
         response = await client.chat.completions.create(
             model="deepseek-chat",
             messages=messages,
-            temperature=0.1,  # Halüsinasyonu engellemek için sıcaklığı düşürdük
+            temperature=0.1,
             max_tokens=1500
         )
         assistant_reply = response.choices[0].message.content
@@ -104,7 +81,7 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
 # --- PROCESS FUNCTIONS ---
 
 async def process_free_text(message: str, chat_id: int) -> str:
-    identity_content = get_identity_content()
+    identity_content = memory_service.get_user_memory()
     mappings = notion_service.extract_page_mappings(identity_content)
     
     mappings_str = "\n".join([f"- {alias}: {page_id}" for alias, page_id in mappings.items()])
@@ -114,12 +91,12 @@ Elimizde şu Notion sayfaları ve ID'leri var:
 {mappings_str if mappings else "Yok"}
 
 Görev:
-1. Mesaj yukarıdaki sayfalardan biriyle doğrudan ilgiliyse: SADECE "ID: <sayfa_id>" döndür.
+1. Mesaj yukarıdaki ders/sayfalardan biriyle doğrudan ilgiliyse: SADECE "ID: <sayfa_id>|ALIAS: <ders_adi>" döndür.
 2. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
-3. Mesaj sohbet veya önceki bağlama yönelik (örn: "peki 5. hafta neydi?") ise: SADECE "NO_SEARCH" döndür.
+3. Mesaj sohbet veya önceki bağlama yönelik bir takip sorusu (Örn: "peki 5. hafta neydi?") ise: SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
-SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
+SADECE istenilen formatta yanıt ver."""
 
     search_result = "NO_SEARCH"
     try:
@@ -127,24 +104,50 @@ SADECE "ID: ...", "SEARCH: ..." veya "NO_SEARCH" döndür."""
             model="deepseek-chat",
             messages=[{"role": "user", "content": intent_extraction_prompt}],
             temperature=0.0,
-            max_tokens=30
+            max_tokens=50
         )
         search_result = intent_response.choices[0].message.content.strip()
     except Exception as e:
         logger.warning(f"Intent analizi başarısız oldu: {e}")
     
     notion_context = ""
+    
     if search_result.startswith("ID:"):
-        page_id = search_result.replace("ID:", "").strip()
-        logger.info(f"Asenkron Ağaç Çekimi (Cache kontrollü) - ID: {page_id}")
-        content = await notion_service.get_cached_page_content(page_id)
-        notion_context = f"\n\n[Sistem Notu: İlgili Sayfanın Tam İçeriği (Tablolar Geçerli Markdown Formatındadır):]\n{content}"
+        parts = search_result.replace("ID:", "").split("|ALIAS:")
+        page_id = parts[0].strip()
+        alias = parts[1].strip() if len(parts) > 1 else page_id
         
+        # Odaya/Session'a dersi kaydet
+        active_courses[chat_id] = (alias, page_id)
+        
+        # Önce Yerel Bellekten Oku
+        local_content = memory_service.get_course_memory(alias)
+        if local_content:
+            logger.info(f"Yerel bellekten yüklendi (API'ye gidilmedi): {alias}")
+            notion_context = f"\n\n[Sistem Notu: Yerel Bellek '{alias}' İçeriği:]\n{local_content}"
+        else:
+            logger.info(f"Yerel bellekte yok, Notion API'den çekiliyor: {alias}")
+            content = await notion_service.get_cached_page_content(page_id)
+            memory_service.save_course_memory(alias, content)
+            notion_context = f"\n\n[Sistem Notu: Notion API '{alias}' İçeriği:]\n{content}"
+            
     elif search_result.startswith("SEARCH:"):
         query = search_result.replace("SEARCH:", "").strip()
         logger.info(f"Notion'da aranıyor: {query}")
         content = await notion_service.search_notion(query)
         notion_context = f"\n\n[Sistem Notu: Arama sonuçları:]\n{content}"
+        
+    elif search_result == "NO_SEARCH":
+        # Takip sorusu ise session'daki aktif dersi yerel bellekten yükle!
+        if chat_id in active_courses:
+            alias, page_id = active_courses[chat_id]
+            logger.info(f"Takip Sorusu Algılandı. Aktif bağlam yükleniyor: {alias}")
+            local_content = memory_service.get_course_memory(alias)
+            if not local_content:
+                # Emniyet kemeri
+                content = await notion_service.get_cached_page_content(page_id)
+                local_content = memory_service.save_course_memory(alias, content)
+            notion_context = f"\n\n[Sistem Notu: Aktif Bağlam '{alias}' İçeriği:]\n{local_content}"
     
     system_prompt = build_base_system_prompt()
     if notion_context:
@@ -167,22 +170,56 @@ async def process_bugun_command(chat_id: int) -> str:
 async def process_ders_command(ders_adi: str, chat_id: int) -> str:
     system_prompt = build_base_system_prompt()
     
-    identity_content = get_identity_content()
+    identity_content = memory_service.get_user_memory()
     mappings = notion_service.extract_page_mappings(identity_content)
     
     ders_adi_lower = ders_adi.lower()
     page_id = None
-    for alias, pid in mappings.items():
-        if ders_adi_lower in alias or alias in ders_adi_lower:
+    alias = ders_adi_lower
+    for k, pid in mappings.items():
+        if ders_adi_lower in k or k in ders_adi_lower:
             page_id = pid
+            alias = k
             break
             
     if page_id:
-        content = await notion_service.get_cached_page_content(page_id)
-        system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' sayfası içeriği:]\n{content}"
+        active_courses[chat_id] = (alias, page_id)
+        local_content = memory_service.get_course_memory(alias)
+        if local_content:
+            logger.info(f"/ders komutu: Yerel bellekten yüklendi -> {alias}")
+            system_prompt += f"\n\n[Sistem Notu: Yerel Bellek '{alias}' içeriği:]\n{local_content}"
+        else:
+            logger.info(f"/ders komutu: Notion API'den çekiliyor -> {alias}")
+            content = await notion_service.get_cached_page_content(page_id)
+            memory_service.save_course_memory(alias, content)
+            system_prompt += f"\n\n[Sistem Notu: Notion API '{alias}' içeriği:]\n{content}"
     else:
         content = await notion_service.search_notion(ders_adi)
         system_prompt += f"\n\n[Sistem Notu: '{ders_adi}' için arama sonuçları:]\n{content}"
     
     prompt = f"Lütfen bu kayıtlara dayanarak {ders_adi} dersi için teknik notlarımı özetle ve eksik konuları belirle."
     return await generate_response(chat_id, prompt, system_prompt)
+
+async def process_sync_command(ders_adi: str, chat_id: int) -> str:
+    """Belirli bir dersi (veya tümünü) Notion'dan zorla çekip yerel belleği ezer."""
+    identity_content = memory_service.get_user_memory()
+    mappings = notion_service.extract_page_mappings(identity_content)
+    
+    if not ders_adi or ders_adi.lower() == "tümü" or ders_adi.lower() == "all":
+        # Sync All
+        results = []
+        for alias, pid in mappings.items():
+            content = await notion_service.get_cached_page_content(pid)
+            memory_service.save_course_memory(alias, content)
+            results.append(f"✅ {alias}")
+        return "Tüm dersler senkronize edildi ve yerel belleğe yazıldı:\n" + "\n".join(results)
+    
+    # Sync specific
+    ders_adi_lower = ders_adi.lower()
+    for alias, pid in mappings.items():
+        if ders_adi_lower in alias or alias in ders_adi_lower:
+            content = await notion_service.get_cached_page_content(pid)
+            memory_service.save_course_memory(alias, content)
+            return f"✅ '{alias}' dersi başarıyla Notion ile senkronize edildi ve yerel belleğe kaydedildi."
+            
+    return f"❌ '{ders_adi}' bulunamadı. Lütfen kayıtlı ders adlarından birini girin."

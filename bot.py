@@ -51,6 +51,23 @@ async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /ders: {e}")
         await update.message.reply_text("Ders notları getirilirken bir hata oluştu.")
 
+async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the /sync command."""
+    chat_id = update.message.chat_id
+    if not context.args:
+        await update.message.reply_text("Lütfen senkronize edilecek ders adını veya 'tümü' yazın. Örnek: /sync web tasarımı")
+        return
+        
+    ders_adi = " ".join(context.args)
+    await update.message.reply_text(f"'{ders_adi}' için Notion'dan güncel veriler çekiliyor ve yerel bellek tazeleniyor...")
+    
+    try:
+        response = await ai_service.process_sync_command(ders_adi, chat_id)
+        await update.message.reply_text(response)
+    except Exception as e:
+        logger.error(f"Error in /sync: {e}")
+        await update.message.reply_text("Senkronizasyon sırasında bir hata oluştu.")
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle normal free-text messages."""
     text = update.message.text
@@ -77,6 +94,7 @@ def main():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("bugun", bugun_command))
     application.add_handler(CommandHandler("ders", ders_command))
+    application.add_handler(CommandHandler("sync", sync_command))
 
     # Serbest metin mesaj işleyicisi (Komutlar hariç her şey)
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
