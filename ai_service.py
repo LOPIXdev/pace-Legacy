@@ -101,7 +101,8 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
 
 # --- PROCESS FUNCTIONS ---
 
-async def process_free_text(message: str, chat_id: int) -> str:
+
+async def get_intent(message: str, chat_id: int) -> str:
     identity_content = memory_service.get_user_memory()
     mappings = notion_service.extract_page_mappings(identity_content)
     mappings.update(notion_service.discovered_subpages)
@@ -113,14 +114,13 @@ async def process_free_text(message: str, chat_id: int) -> str:
         alias, page_id = active_courses[chat_id]
         local_content = memory_service.get_course_memory(alias)
         if local_content:
-            # Sadece outline'ı vermek routing için yeterli
             outline_match = re.search(r"## Topic Outline.*?(?=## Synced Cache|\Z)", local_content, re.DOTALL)
             if outline_match:
                 active_ctx = f"Aktif Ders: {alias}\n{outline_match.group(0)}"
     
     intent_extraction_prompt = f"""Kullanıcının aşağıdaki mesajının niyetini analiz et.
 Elimizde şu Notion sayfaları ve ID'leri var:
-{mappings_str if mappings else "Yok"}
+{mappings_str if mappings else 'Yok'}
 
 ctx_text = f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""
 
@@ -135,8 +135,6 @@ Görev:
 Mesaj: "{message}"
 SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
 
-    search_result = "NO_SEARCH"
-    page_id_to_append = None
     try:
         intent_response = await client.chat.completions.create(
             model="deepseek-chat",
@@ -144,10 +142,12 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
             temperature=0.0,
             max_tokens=50
         )
-        search_result = intent_response.choices[0].message.content.strip()
+        return intent_response.choices[0].message.content.strip()
     except Exception as e:
         logger.warning(f"Intent analizi başarısız oldu: {e}")
-    
+        return "NO_SEARCH"
+
+async def process_intent(search_result: str, message: str, chat_id: int) -> str:
     notion_context = ""
     
     if search_result.startswith("ID:"):
@@ -197,15 +197,6 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         logger.info(f"Notion'da aranıyor: {query}")
         content = await notion_service.search_notion(query)
         notion_context = f"\n\n[Sistem Notu: Arama sonuçları:]\n{content}"
-        
-    elif search_result.startswith("APPEND_PAGE:"):
-        parts = search_result.replace("APPEND_PAGE:", "").split("|CONTENT_TYPE:")
-        page_id = parts[0].strip()
-        page_id_to_append = page_id
-        
-        content = await notion_service.get_cached_page_content(page_id, force_refresh=True)
-        notion_context = f"\n\n[Sistem Notu: Kullanıcı bu sayfanın en altına içerik eklemeni istiyor. (ID: {page_id}) Güncel İçerik:]\n{content}\n\n[DİKKAT]: İçeriği Notion'a eklemek için SADECE VE SADECE eklenecek Markdown metnini <APPEND> ve </APPEND> etiketleri arasına yaz! Etiket dışındaki metinler kullanıcıya gösterilecektir."
-        
     elif search_result == "NO_SEARCH" or search_result == "":
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
@@ -227,21 +218,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
     system_prompt = build_base_system_prompt()
     if notion_context:
         system_prompt += notion_context
-        
-    response_text = await generate_response(chat_id, message, system_prompt)
-    
-    if page_id_to_append and "<APPEND>" in response_text and "</APPEND>" in response_text:
-        append_match = re.search(r"<APPEND>(.*?)</APPEND>", response_text, re.DOTALL)
-        if append_match:
-            content_to_append = append_match.group(1).strip()
-            success = await notion_service.append_markdown_to_page(page_id_to_append, content_to_append)
-            response_text = re.sub(r"<APPEND>.*?</APPEND>", "", response_text, flags=re.DOTALL).strip()
-            if success:
-                response_text += "\n\n*(Notion sayfasına başarıyla eklendi!)*"
-            else:
-                response_text += "\n\n*(Notion sayfasına eklenirken bir hata oluştu.)*"
-                
-    return response_text
+    return await generate_response(chat_id, message, system_prompt)
 
 async def process_bugun_command(chat_id: int) -> str:
     system_prompt = build_base_system_prompt()
@@ -311,3 +288,31 @@ async def process_sync_command(ders_adi: str, chat_id: int) -> str:
             return f"✅ '{alias}' dersi başarıyla Notion ile senkronize edildi ve yerel belleğe kaydedildi."
             
     return f"❌ '{ders_adi}' bulunamadı. Lütfen kayıtlı ders adlarından birini girin."
+
+async def generate_append_content(message: str, chat_id: int, page_id: str) -> str:
+    content = await notion_service.get_cached_page_content(page_id, force_refresh=True)
+    prompt = f"""Kullanıcı senden aşağıdaki sayfanın EN ALTINA bir içerik eklemeni/yazmanı istiyor.
+SADECE Notion'a doğrudan eklenecek içeriği Markdown formatında yaz. Hiçbir meta-açıklama, 'İşte analiz:' veya '```markdown' kod bloğu ekleme. Doğrudan yazılacak metni ver.
+
+Kullanıcının İsteği: {message}
+
+Mevcut Sayfa İçeriği:
+{content}
+"""
+    return await generate_response(chat_id, prompt, "Sen bir Notion yazıcısısın. Sadece eklenecek içeriği üret.")
+
+async def generate_summary(content: str) -> str:
+    try:
+        response = await client.chat.completions.create(
+            model="deepseek-chat",
+            messages=[
+                {"role": "system", "content": "Sen bir özetleyicisin."},
+                {"role": "user", "content": f"Aşağıdaki uzun metni Telegram'da kullanıcıya göstermek üzere 2-3 cümlelik çok kısa ve net bir şekilde özetle:\\n\\n{content}"}
+            ],
+            temperature=0.3,
+            max_tokens=150
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        logger.warning(f"Özet üretilemedi: {e}")
+        return "Eklenen içeriğin özeti çıkarılamadı."

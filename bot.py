@@ -87,11 +87,38 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        response = await ai_service.process_free_text(text, chat_id)
-        await update.message.reply_text(response)
+        import asyncio
+        import notion_service
+        
+        intent = await ai_service.get_intent(text, chat_id)
+        
+        if intent.startswith("APPEND_PAGE:"):
+            parts = intent.replace("APPEND_PAGE:", "").split("|CONTENT_TYPE:")
+            page_id = parts[0].strip()
+            status_msg = await update.message.reply_text("⏳ Analiz hazırlanıyor ve Notion'a işleniyor...")
+            
+            asyncio.create_task(background_append_task(text, chat_id, page_id, status_msg, notion_service))
+        else:
+            response = await ai_service.process_intent(intent, text, chat_id)
+            await update.message.reply_text(response)
     except Exception as e:
         logger.error(f"Error handling message: {e}")
         await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
+
+async def background_append_task(text, chat_id, page_id, status_msg, notion_service):
+    try:
+        content = await ai_service.generate_append_content(text, chat_id, page_id)
+        await status_msg.edit_text("⏳ İçerik üretildi, Notion'a aktarılıyor...")
+        
+        success = await notion_service.append_markdown_to_page(page_id, content)
+        
+        if success:
+            summary = await ai_service.generate_summary(content)
+            await status_msg.edit_text(f"✅ Analiz başarıyla eklendi!\n\nÖzet:\n{summary}")
+        else:
+            await status_msg.edit_text("❌ İçerik üretildi ancak Notion'a eklenirken API hatası oluştu.")
+    except Exception as e:
+        await status_msg.edit_text(f"❌ Kritik bir hata oluştu: {e}")
 
 def main():
     """Start the bot."""

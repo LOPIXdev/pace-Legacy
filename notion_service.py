@@ -419,13 +419,29 @@ async def append_markdown_to_page(page_id: str, markdown_text: str) -> bool:
                 "paragraph": {"rich_text": [{"type": "text", "text": {"content": line}}]}
             })
             
+    import asyncio
     chunk_size = 100
     for i in range(0, len(blocks), chunk_size):
         chunk = blocks[i:i + chunk_size]
         payload = {"children": chunk}
+        success = False
         async with httpx.AsyncClient() as client:
-            res = await make_request(client, "PATCH", url, json=payload)
-            if not res:
+            for attempt in range(3):
+                try:
+                    res = await make_request(client, "PATCH", url, json=payload)
+                    if res:
+                        success = True
+                        break
+                    else:
+                        logger.warning(f"Notion append başarısız, deneme {attempt+1}/3")
+                except Exception as e:
+                    logger.warning(f"Notion append hata: {e}, deneme {attempt+1}/3")
+                
+                if attempt < 2:
+                    await asyncio.sleep(2 ** (attempt + 1))
+            
+            if not success:
+                logger.error("Notion append tüm denemelere rağmen başarısız oldu.")
                 return False
     return True
 
