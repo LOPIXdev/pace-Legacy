@@ -101,6 +101,7 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
 async def process_free_text(message: str, chat_id: int) -> str:
     identity_content = memory_service.get_user_memory()
     mappings = notion_service.extract_page_mappings(identity_content)
+    mappings.update(notion_service.discovered_subpages)
     
     mappings_str = "\n".join([f"- {alias}: {page_id}" for alias, page_id in mappings.items()])
     
@@ -155,7 +156,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         local_content = None if is_dynamic else memory_service.get_course_memory(alias)
         if local_content:
             logger.info(f"Yerel bellekten yüklendi: {alias}")
-            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' (ID: {page_id}) Sayfasının Güncel İçeriği:]\n{local_content}"
         else:
             logger.info(f"Yerel bellekte yok veya dinamik sayfa, Notion API'den iskelet oluşturuluyor: {alias}")
             # Dinamik sayfalarda force_refresh ile canlı çek
@@ -169,7 +170,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
             
             # Yeniden belleği al
             local_content = memory_service.get_course_memory(alias)
-            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' (ID: {page_id}) Sayfasının Güncel İçeriği:]\n{local_content}"
             
     elif search_result.startswith("FETCH_BLOCK:"):
         block_id = search_result.replace("FETCH_BLOCK:", "").strip()
@@ -208,7 +209,7 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
                     memory_service.create_skeleton_cache(alias, page_id)
                     memory_service.delta_append_cache(alias, content)
                 local_content = memory_service.get_course_memory(alias)
-            notion_context = f"\n\n[Sistem Notu: '{alias}' Sayfasının Güncel İçeriği:]\n{local_content}"
+            notion_context = f"\n\n[Sistem Notu: '{alias}' (ID: {page_id}) Sayfasının Güncel İçeriği:]\n{local_content}"
     
     system_prompt = build_base_system_prompt()
     if notion_context:

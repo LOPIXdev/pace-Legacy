@@ -1,10 +1,16 @@
 import asyncio
 from openai import AsyncOpenAI
 from config import DEEPSEEK_API_KEY
+import memory_service
+import notion_service
+
 client = AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url='https://api.deepseek.com')
 
 async def main():
-    mappings_str = '- transkript & not durumu: 88949209072549419a5805829d5e82b7\n- haftalık & günlük planlar (plans-weekly): 7b5e50e32d0b44d5bfef85af63310b05'
+    identity_content = memory_service.get_user_memory()
+    mappings = notion_service.extract_page_mappings(identity_content)
+    mappings_str = "\n".join([f"- {alias}: {page_id}" for alias, page_id in mappings.items()])
+    
     intent_extraction_prompt = f"""Kullanıcının aşağıdaki mesajının niyetini analiz et.
 Elimizde şu Notion sayfaları ve ID'leri var:
 {mappings_str}
@@ -17,11 +23,10 @@ Görev:
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
 
-Mesaj: "olması lazım notiondan bak akademik takvime"
+Mesaj: "Dif buders video liste sayfasına git"
 SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
     
     response = await client.chat.completions.create(model='deepseek-chat', messages=[{'role': 'user', 'content': intent_extraction_prompt}], temperature=0.0)
     print('OUTPUT:', response.choices[0].message.content)
 
 asyncio.run(main())
-

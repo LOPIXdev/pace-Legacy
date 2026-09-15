@@ -13,6 +13,7 @@ BASE_URL = "https://api.notion.com/v1"
 
 page_cache = {}
 CACHE_TTL = 900 
+discovered_subpages = {}
 
 def clear_cache():
     page_cache.clear()
@@ -252,6 +253,7 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
                 md_line = row_md
         elif b_type == "child_page":
             page_title = b_data.get("title", "İsimsiz Alt Sayfa")
+            discovered_subpages[page_title.lower().strip()] = b_id
             md_line = f"\n{indent}### Alt Sayfa: {page_title}"
             has_children = True # Alt sayfaların içini her zaman çek
         elif b_type == "child_database":
@@ -325,7 +327,10 @@ async def search_notion(query: str) -> str:
         return "[Uyarı: Notion API anahtarı yapılandırılmamış.]"
         
     url = f"{BASE_URL}/search"
-    payload = {"filter": {"property": "object", "value": "page"}}
+    payload = {
+        "query": query,
+        "filter": {"property": "object", "value": "page"}
+    }
     
     async with httpx.AsyncClient() as client:
         data = await make_request(client, "POST", url, json=payload)
