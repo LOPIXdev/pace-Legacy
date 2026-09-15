@@ -11,6 +11,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+async def safe_reply_text(update: Update, text: str):
+    try:
+        # Primary: Yanıtı mevcut Markdown formatı ile yolla
+        await update.message.reply_text(text, parse_mode="Markdown")
+    except Exception as e:
+        # Fallback: Markdown patlarsa logla ve ANINDA ham düz metin (plain text) olarak yolla
+        logger.warning(f"Markdown parse hatası alındı, düz metin fallback çalışıyor: {e}")
+        try:
+            await update.message.reply_text(text, parse_mode=None)
+        except Exception as e2:
+            logger.error(f"Düz metin gönderimi de başarısız: {e2}")
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /start command."""
     welcome_text = (
@@ -29,10 +41,10 @@ async def bugun_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         response = await ai_service.process_bugun_command(chat_id)
-        await update.message.reply_text(response)
+        await safe_reply_text(update, response)
     except Exception as e:
         logger.error(f"Error in /bugun: {e}")
-        await update.message.reply_text("Günlük plan getirilirken bir hata oluştu.")
+        await update.message.reply_text("Yanıt oluşturulurken teknik bir aksaklık oldu, lütfen tekrar dene.")
 
 async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /ders command."""
@@ -46,10 +58,10 @@ async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         response = await ai_service.process_ders_command(ders_adi, chat_id)
-        await update.message.reply_text(response)
+        await safe_reply_text(update, response)
     except Exception as e:
         logger.error(f"Error in /ders: {e}")
-        await update.message.reply_text("Ders notları getirilirken bir hata oluştu.")
+        await update.message.reply_text("Yanıt oluşturulurken teknik bir aksaklık oldu, lütfen tekrar dene.")
 
 async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /sync command."""
@@ -63,10 +75,10 @@ async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         response = await ai_service.process_sync_command(ders_adi, chat_id)
-        await update.message.reply_text(response)
+        await safe_reply_text(update, response)
     except Exception as e:
         logger.error(f"Error in /sync: {e}")
-        await update.message.reply_text("Senkronizasyon sırasında bir hata oluştu.")
+        await update.message.reply_text("Yanıt oluşturulurken teknik bir aksaklık oldu, lütfen tekrar dene.")
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle normal free-text messages."""
@@ -77,10 +89,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         response = await ai_service.process_free_text(text, chat_id)
-        await update.message.reply_text(response)
+        await safe_reply_text(update, response)
     except Exception as e:
         logger.error(f"Error handling message: {e}")
-        await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
+        await update.message.reply_text("Yanıt oluşturulurken teknik bir aksaklık oldu, lütfen tekrar dene.")
 
 def main():
     """Start the bot."""
