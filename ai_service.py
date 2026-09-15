@@ -67,6 +67,9 @@ HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
    - Pastadaki KK (devam eden) dersleri geçmiş denenen AKTS paydasına dahil etme (geçmiş taban 127 AKTS'dir).
    - Alttan alınan derslerin kredisini paydaya ikinci kez ekleme; sadece eski not katsayısını silip yenisini ekle (kaldıraç etkisi).
 
+7. NOTION YAZMA (APPEND) KISITI:
+   - Sayfadaki mevcut verileri silemez veya değiştiremezsin. Ancak kullanıcı talep ettiğinde sayfanın en altına yeni bloklar ekleme yetkin vardır.
+
 Kullanıcı Kimliği ve Genel Bellek (Yerel Bellek):
 {user_memory}
 """
@@ -126,12 +129,14 @@ Görev:
    - ÖNEMLİ İSTİSNA: Kullanıcı "akademik takvim", "takvim" vb. kelimeler kullanırsa, bunu doğrudan Transkript & Not Durumu sayfasına eşle ve SADECE "ID: 88949209072549419a5805829d5e82b7|ALIAS: transkript & not durumu" döndür.
 2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
 3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
-4. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
+4. Kullanıcı açıkça bir Notion sayfasına analiz/not/yazı eklenmesini (yazılmasını) istediğinde: SADECE "APPEND_PAGE: <page_id>|CONTENT_TYPE: <konu/analiz>" döndür.
+5. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
 
 Mesaj: "{message}"
 SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
 
     search_result = "NO_SEARCH"
+    page_id_to_append = None
     try:
         intent_response = await client.chat.completions.create(
             model="deepseek-chat",
@@ -193,6 +198,14 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         content = await notion_service.search_notion(query)
         notion_context = f"\n\n[Sistem Notu: Arama sonuçları:]\n{content}"
         
+    elif search_result.startswith("APPEND_PAGE:"):
+        parts = search_result.replace("APPEND_PAGE:", "").split("|CONTENT_TYPE:")
+        page_id = parts[0].strip()
+        page_id_to_append = page_id
+        
+        content = await notion_service.get_cached_page_content(page_id, force_refresh=True)
+        notion_context = f"\n\n[Sistem Notu: Kullanıcı bu sayfanın en altına içerik eklemeni istiyor. (ID: {page_id}) Güncel İçerik:]\n{content}\n\n[DİKKAT]: İçeriği Notion'a eklemek için SADECE VE SADECE eklenecek Markdown metnini <APPEND> ve </APPEND> etiketleri arasına yaz! Etiket dışındaki metinler kullanıcıya gösterilecektir."
+        
     elif search_result == "NO_SEARCH" or search_result == "":
         if chat_id in active_courses:
             alias, page_id = active_courses[chat_id]
@@ -215,7 +228,20 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
     if notion_context:
         system_prompt += notion_context
         
-    return await generate_response(chat_id, message, system_prompt)
+    response_text = await generate_response(chat_id, message, system_prompt)
+    
+    if page_id_to_append and "<APPEND>" in response_text and "</APPEND>" in response_text:
+        append_match = re.search(r"<APPEND>(.*?)</APPEND>", response_text, re.DOTALL)
+        if append_match:
+            content_to_append = append_match.group(1).strip()
+            success = await notion_service.append_markdown_to_page(page_id_to_append, content_to_append)
+            response_text = re.sub(r"<APPEND>.*?</APPEND>", "", response_text, flags=re.DOTALL).strip()
+            if success:
+                response_text += "\n\n*(Notion sayfasına başarıyla eklendi!)*"
+            else:
+                response_text += "\n\n*(Notion sayfasına eklenirken bir hata oluştu.)*"
+                
+    return response_text
 
 async def process_bugun_command(chat_id: int) -> str:
     system_prompt = build_base_system_prompt()

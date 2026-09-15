@@ -361,3 +361,71 @@ async def search_notion(query: str) -> str:
         return f"Sayfa Başlığı: {best_match['title']} (ID: {best_match['id']})\n\nİçerik:\n{content}"
     else:
         return f"'{query}' için Notion'da uygun bir sayfa bulunamadı."
+
+async def append_markdown_to_page(page_id: str, markdown_text: str) -> bool:
+    if not NOTION_API_KEY:
+        return False
+        
+    url = f"{BASE_URL}/blocks/{page_id}/children"
+    blocks = []
+    
+    lines = markdown_text.split("\n")
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+            
+        if line.startswith("### "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_3",
+                "heading_3": {"rich_text": [{"type": "text", "text": {"content": line[4:]}}]}
+            })
+        elif line.startswith("## "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_2",
+                "heading_2": {"rich_text": [{"type": "text", "text": {"content": line[3:]}}]}
+            })
+        elif line.startswith("# "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_1",
+                "heading_1": {"rich_text": [{"type": "text", "text": {"content": line[2:]}}]}
+            })
+        elif line.startswith("- [ ] ") or line.startswith("- [x] "):
+            checked = line.startswith("- [x] ")
+            blocks.append({
+                "object": "block",
+                "type": "to_do",
+                "to_do": {"rich_text": [{"type": "text", "text": {"content": line[6:]}}], "checked": checked}
+            })
+        elif line.startswith("- ") or line.startswith("* "):
+            blocks.append({
+                "object": "block",
+                "type": "bulleted_list_item",
+                "bulleted_list_item": {"rich_text": [{"type": "text", "text": {"content": line[2:]}}]}
+            })
+        elif line.startswith("> "):
+            blocks.append({
+                "object": "block",
+                "type": "callout",
+                "callout": {"rich_text": [{"type": "text", "text": {"content": line[2:]}}]}
+            })
+        else:
+            blocks.append({
+                "object": "block",
+                "type": "paragraph",
+                "paragraph": {"rich_text": [{"type": "text", "text": {"content": line}}]}
+            })
+            
+    chunk_size = 100
+    for i in range(0, len(blocks), chunk_size):
+        chunk = blocks[i:i + chunk_size]
+        payload = {"children": chunk}
+        async with httpx.AsyncClient() as client:
+            res = await make_request(client, "PATCH", url, json=payload)
+            if not res:
+                return False
+    return True
+
