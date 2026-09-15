@@ -108,7 +108,7 @@ async def process_free_text(message: str, chat_id: int) -> str:
 Elimizde şu Notion sayfaları ve ID'leri var:
 {mappings_str if mappings else "Yok"}
 
-{f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""}
+ctx_text = f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""
 
 Görev:
 1. Mesaj yepyeni bir derse geçiş ise: SADECE "ID: <sayfa_id>|ALIAS: <ders_adi>" döndür.
