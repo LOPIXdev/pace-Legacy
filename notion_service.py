@@ -26,11 +26,22 @@ def get_headers():
         "Content-Type": "application/json"
     }
 
-def extract_page_mappings(identity_text: str = "") -> dict:
+_page_mappings_cache = None
+_page_mappings_timestamp = 0
+MAPPINGS_CACHE_TTL = 3600
+
+async def extract_page_mappings(identity_text: str = "") -> dict:
     """
-    Workspace'teki sayfaları senkron olarak tarar ve normalize edilmiş isimleri/ID'leri döndürür.
-    ai_service.py ve bot.py'deki senkron çağrıları kırmamak için tasarlandı.
+    Workspace'teki sayfaları asenkron olarak tarar ve normalize edilmiş isimleri/ID'leri döndürür.
+    Performans için 1 saat (3600 sn) cache kullanır.
     """
+    global _page_mappings_cache, _page_mappings_timestamp
+    import time
+    
+    current_time = time.time()
+    if _page_mappings_cache is not None and (current_time - _page_mappings_timestamp < MAPPINGS_CACHE_TTL):
+        return _page_mappings_cache
+
     mappings = {}
     if not NOTION_API_KEY:
         return mappings
@@ -39,10 +50,10 @@ def extract_page_mappings(identity_text: str = "") -> dict:
     payload = {"filter": {"property": "object", "value": "page"}}
     
     try:
-        with httpx.Client(timeout=10.0) as client:
-            response = client.post(url, headers=get_headers(), json=payload)
-            if response.status_code == 200:
-                data = response.json()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await make_request(client, "POST", url, json=payload)
+            if response:
+                data = response
                 for page in data.get("results", []):
                     title = "İsimsiz"
                     props = page.get("properties", {})
@@ -67,6 +78,10 @@ def extract_page_mappings(identity_text: str = "") -> dict:
             if alias not in mappings:
                 mappings[alias] = page_id
                 
+    if mappings:
+        _page_mappings_cache = mappings
+        _page_mappings_timestamp = current_time
+        
     return mappings
 
 _notion_semaphore = None

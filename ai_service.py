@@ -104,10 +104,10 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
 
 async def get_intent(message: str, chat_id: int) -> str:
     identity_content = memory_service.get_user_memory()
-    mappings = notion_service.extract_page_mappings(identity_content)
+    mappings = await notion_service.extract_page_mappings(identity_content)
     mappings.update(notion_service.discovered_subpages)
     
-    mappings_str = "\n".join([f"- {alias}: {page_id}" for alias, page_id in mappings.items()])
+    mappings_str = "\n".join([f"- {alias} (ID: {page_id})" for alias, page_id in mappings.items()])
     
     active_ctx = ""
     if chat_id in active_courses:
@@ -119,16 +119,18 @@ async def get_intent(message: str, chat_id: int) -> str:
                 active_ctx = f"Aktif Ders: {alias}\n{outline_match.group(0)}"
     
     intent_extraction_prompt = f"""Kullanıcının aşağıdaki mesajının niyetini analiz et.
-Elimizde şu Notion sayfaları ve ID'leri var:
+
+Mevcut Notion Sayfaları Haritası (Katalog):
 {mappings_str if mappings else 'Yok'}
 
 ctx_text = f"Şu an aktif olan bağlam (Oturumdaki Ders Outline'ı):\n{active_ctx}" if active_ctx else ""
 
 Görev:
-1. Mesaj, elimizdeki Notion sayfalarından (ders, plan, transkript vb.) HERHANGİ BİRİYLE anlamsal olarak ilgiliyse veya o sayfaya geçişi ifade ediyorsa: SADECE "ID: <sayfa_id>|ALIAS: <sayfa_adi>" döndür. 
+1. Mesaj, elimizdeki Notion Haritası'ndaki HERHANGİ BİR sayfayla anlamsal olarak (kısaltmalar, eşanlamlılar, sokak ağzı dahil) eşleşiyorsa: SADECE "ID: <sayfa_id>|ALIAS: <sayfa_adi>" döndür. 
+   - ÖRNEK: Kullanıcı "dif notları" veya "dif çıkmışlar" derse ve haritada "p2.1 / dif plan" varsa, aradaki bağı sen kur ve o sayfanın ID'sini döndür.
    - ÖNEMLİ İSTİSNA: Kullanıcı "akademik takvim", "takvim" vb. kelimeler kullanırsa, bunu doğrudan Transkript & Not Durumu sayfasına eşle ve SADECE "ID: 88949209072549419a5805829d5e82b7|ALIAS: transkript & not durumu" döndür.
 2. Mesaj aktif dersteki belirli bir konunun DETAYINI istiyorsa ve bu konu "Topic Outline" içinde varsa: SADECE "FETCH_BLOCK: <block_id>" döndür. (Eğer o konu outline'da yoksa veya sayfa tamamen isteniyorsa NO_SEARCH dön).
-3. Notion'da aranması gereken genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
+3. Mesaj Katalog'daki HİÇBİR sayfayla anlamsal olarak bağdaşmıyorsa ve Notion'da aranması gereken yepyeni, bilinmeyen genel bir kelime ise: SADECE "SEARCH: <arama_kelimesi>" döndür.
 4. Kullanıcı açıkça bir Notion sayfasına analiz/not/yazı eklenmesini (yazılmasını) istediğinde: SADECE "APPEND_PAGE: <page_id>|CONTENT_TYPE: <konu/analiz>" döndür.
   - ÖNEMLİ İSTİSNA: Kullanıcı "buraya yaz", "sohbete yaz", "Notion'a değil", "Notion'a yazma", "ekrana yaz" gibi ifadeler kullanıyorsa KESİNLİKLE APPEND_PAGE döndürme! Doğrudan "NO_SEARCH" döndür.
 5. Mesaj sohbet, genel bağlam veya mevcut Synced Cache'te zaten olabilecek bir takip sorusu ise: SADECE "NO_SEARCH" döndür.
@@ -238,7 +240,7 @@ async def process_ders_command(ders_adi: str, chat_id: int) -> str:
     system_prompt = build_base_system_prompt()
     
     identity_content = memory_service.get_user_memory()
-    mappings = notion_service.extract_page_mappings(identity_content)
+    mappings = await notion_service.extract_page_mappings(identity_content)
     
     ders_adi_lower = ders_adi.lower()
     page_id = None
