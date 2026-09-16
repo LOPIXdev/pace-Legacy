@@ -98,6 +98,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             status_msg = await update.message.reply_text("⏳ Analiz hazırlanıyor ve Notion'a işleniyor...")
             
             asyncio.create_task(background_append_task(text, chat_id, page_id, status_msg, notion_service))
+        elif intent == "CALCULATE_GPA":
+            await update.message.reply_text("⏳ GNO ve kaldıraç hesaplamaları yapılıyor...")
+            response = await ai_service.process_gpa_command(text, chat_id)
+            await update.message.reply_text(response)
         else:
             response = await ai_service.process_intent(intent, text, chat_id)
             await update.message.reply_text(response)
