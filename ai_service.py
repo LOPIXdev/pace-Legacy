@@ -323,42 +323,35 @@ async def generate_summary(content: str) -> str:
 import json
 import calculator_service
 
+def parse_static_memory_variables(memory_text: str) -> dict:
+    akts_past_match = re.search(r'(?i)geçmiş\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
+    gno_match = re.search(r'(?i)mevcut\s*gno\s*[:\-\=]\s*(\d[\.\,]\d+)', memory_text)
+    akts_term_match = re.search(r'(?i)aktif\s*dönem\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
+    akts_retaken_match = re.search(r'(?i)alttan\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
+    
+    return {
+        "akts_past": int(akts_past_match.group(1)) if akts_past_match else 0,
+        "gno_current": float(gno_match.group(1).replace(',', '.')) if gno_match else 0.0,
+        "akts_term_total": int(akts_term_match.group(1)) if akts_term_match else 0,
+        "akts_retaken": int(akts_retaken_match.group(1)) if akts_retaken_match else 0
+    }
+
 async def extract_gpa_variables(message: str, chat_id: int) -> dict:
-    user_memory = memory_service.get_user_memory()
-    
-    # Sohbet geçmişini formatla
-    raw_history = get_history(chat_id)
-    history_text = ""
-    for msg in raw_history[-6:]:  # Son 6 mesaj
-        role = "Kullanıcı" if msg["role"] == "user" else "Pace"
-        history_text += f"{role}: {msg['content']}\n"
-    
-    prompt = f"""Kullanıcının son mesajından, SOHBET GEÇMİŞİNDEN ve genel bellekten GNO hesaplaması için gerekli değişkenleri çıkar.
-SADECE JSON formatında yanıt ver, başka hiçbir açıklama ekleme.
-
-GÖREV VE KATI KURALLAR (STRICT CONSTRAINTS):
-1. EĞER kullanıcı mesajında 'geçmiş AKTS' (akts_past) veya 'mevcut GNO' (gno_current) değerleri açıkça belirtilmemişse, KESİNLİKLE 0 YAZMA! Bu değerleri ZORUNLU OLARAK sana verilen 'Genel Bellek' (user_memory) veya 'Sohbet Geçmişi' içinden bulup çıkaracaksın (Örn: 127 kredi, 1.98 GNO).
-2. Yalnızca kullanıcı yeni dönem için 'alttan aldığı / tekrar ettiği' (retaken) ders kredisini belirtmemişse, akts_retaken değerini 0 alabilirsin.
-3. Kullanıcı "2.50 yapmak için ne yapmalıyım?" gibi bir HEDEF belirtiyorsa calculation_type değerini "target" yap ve gno_target'ı doldur.
-4. Kullanıcı "Tüm dersleri AA (4.00) yaparsam GNO'm kaç olur?" gibi İLERİ YÖNLÜ BİR SİMÜLASYON istiyorsa calculation_type değerini "simulate" yap, term_gpa_simulated değerini doldur (Örn: AA = 4.00) ve gno_target'ı 0 bırak.
-
-Sohbet Geçmişi:
-{history_text if history_text else "Yok"}
-
-Genel Bellek:
-{user_memory}
+    prompt = f"""Sen bir JSON çıkarıcısın. SADECE kullanıcının SON MESAJINDA açıkça belirttiği sayısal değerleri JSON formatında dön.
+KURAL: Kullanıcının mesajında açıkça geçmeyen alanlar için KESİNLİKLE sayı uydurma veya arama yapma, o alanları null olarak bırak.
+Kullanıcı "2.50 yapmak için" diyorsa calculation_type "target", "AA alırsam GNO'm kaç olur" diyorsa calculation_type "simulate" yap.
 
 Kullanıcı Mesajı: {message}
 
 Beklenen JSON Formatı:
 {{
-    "akts_past": int,
-    "gno_current": float,
-    "akts_term_total": int,
-    "akts_retaken": int,
-    "gno_target": float,
-    "term_gpa_simulated": float,
-    "calculation_type": "string (target veya simulate)"
+    "akts_past": int veya null,
+    "gno_current": float veya null,
+    "akts_term_total": int veya null,
+    "akts_retaken": int veya null,
+    "gno_target": float veya null,
+    "term_gpa_simulated": float veya null,
+    "calculation_type": "target veya simulate"
 }}
 """
     try:
@@ -379,14 +372,24 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
     if not variables:
         return "Matematiksel değişkenleri ayıklayamadım. Lütfen değerleri daha net belirtin."
         
+    # Bellekten güncel değerleri Regex ile çek
+    memory_text = memory_service.get_user_memory()
+    static_vars = parse_static_memory_variables(memory_text)
+    
+    # LLM null döndüyse, statik bellekten tamamla (Fallback)
+    akts_past = variables.get("akts_past") if variables.get("akts_past") is not None else static_vars["akts_past"]
+    gno_current = variables.get("gno_current") if variables.get("gno_current") is not None else static_vars["gno_current"]
+    akts_term_total = variables.get("akts_term_total") if variables.get("akts_term_total") is not None else static_vars["akts_term_total"]
+    akts_retaken = variables.get("akts_retaken") if variables.get("akts_retaken") is not None else static_vars["akts_retaken"]
+        
     system_prompt = build_base_system_prompt()
     
     if variables.get("calculation_type") == "simulate":
         calc_result = calculator_service.simulate_forward_gpa(
-            akts_past=variables.get("akts_past", 0),
-            gno_current=variables.get("gno_current", 0.0),
-            akts_term_total=variables.get("akts_term_total", 0),
-            akts_retaken=variables.get("akts_retaken", 0),
+            akts_past=akts_past,
+            gno_current=gno_current,
+            akts_term_total=akts_term_total,
+            akts_retaken=akts_retaken,
             term_gpa_simulated=variables.get("term_gpa_simulated", 0.0)
         )
         if not calc_result.get("success"):
@@ -395,10 +398,10 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
         system_prompt += f"""\n\n[Sistem Notu: İLERİ YÖNLÜ SİMÜLASYON SONUCU: Yeni Payda={calc_result['new_total_akts']}, Ulaşılan Toplam Puan={calc_result['total_points']}, DÖNEM SONU ÇIKACAK GNO={calc_result['resulting_gno']}]"""
     else:
         calc_result = calculator_service.calculate_gpa_target(
-            akts_past=variables.get("akts_past", 0),
-            gno_current=variables.get("gno_current", 0.0),
-            akts_term_total=variables.get("akts_term_total", 0),
-            akts_retaken=variables.get("akts_retaken", 0),
+            akts_past=akts_past,
+            gno_current=gno_current,
+            akts_term_total=akts_term_total,
+            akts_retaken=akts_retaken,
             gno_target=variables.get("gno_target", 0.0)
         )
         if not calc_result.get("success"):

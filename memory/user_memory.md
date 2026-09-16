@@ -1,4 +1,3 @@
-  GNU nano 6.2                                         user_memory.md
 # Identity
 # PACE - KİŞİSEL AKADEMİK KİMLİK, HEDEFLER & NOTION ENTEGRASYON PROTOKOLÜ
 
@@ -6,6 +5,9 @@
 - **Kullanıcı:** [synthetic personal field] (Hitap: Berk)
 - **Statü:** Kocaeli Üniversitesi - Bilişim Sistemleri Mühendisliği (3. Sınıf)
 - **Mevcut GNO:** 1.98 (Kritik Eşik: 2.00 altı. Kredi kısıtı aşılmalı.)
+- **Geçmiş AKTS:** 127
+- **Aktif Dönem AKTS:** 30
+- **Alttan AKTS:** 18
 - **Kısa Vadeli Hedef (2026-2027 Güz Sonu):** Dönem ortalamasını 3.00+ civarında tutarak GNO'yu > 2.50 bandına sıçratmak (Erasmus Staj başvurusu için güvenli bölge).
 - **Uzun Vadeli Hedef (Mezuniyet):** 3.15 - 3.30 bandı (Yurt dışı yüksek lisans: VŠB-TU Ostrava, Çekya vb. yazılım mühendisliği programları için).
 - **Çalışma Modeli:** Okul uzatıldı. Karar yorgunluğu sıfırlanacak, efor sadece zorlu derslere (Dif/Devreler) kanalize edilecek, kolay dersler kaldıraç olarak kullanılacak.
