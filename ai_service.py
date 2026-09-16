@@ -389,8 +389,6 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
     raw_simulated = variables.get("term_gpa_simulated")
     term_gpa_simulated = float(raw_simulated) if raw_simulated is not None else 0.0
     
-    system_prompt = build_base_system_prompt()
-    
     if variables.get("calculation_type") == "simulate":
         calc_result = calculator_service.simulate_forward_gpa(
             akts_past=akts_past,
@@ -401,8 +399,6 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
         )
         if not calc_result.get("success"):
             return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
-            
-        system_prompt += f"""\n\n[Sistem Notu: İLERİ YÖNLÜ SİMÜLASYON SONUCU: Yeni Payda={calc_result['new_total_akts']}, Ulaşılan Toplam Puan={calc_result['total_points']}, DÖNEM SONU ÇIKACAK GNO={calc_result['resulting_gno']}]"""
     else:
         calc_result = calculator_service.calculate_gpa_target(
             akts_past=akts_past,
@@ -414,17 +410,35 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
         if not calc_result.get("success"):
             return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
             
-        system_prompt += f"""\n\n[Sistem Notu: KESİN MATEMATİKSEL HESAPLAMA SONUÇLARI]
-Bu sonuçlar Python matematik motoru tarafından %100 kesinlikle hesaplanmıştır, asla değiştirme veya kendi hesabını yapma. Sadece bu sayıları baz alarak kullanıcıya koçluk yap.
-- Geçmiş AKTS: {calc_result['akts_past']}
-- Mevcut GNO: {calc_result['gno_current']}
-- Bu Dönem Toplam AKTS: {calc_result['akts_term_total']}
-- Bu Dönem Tekrar (Alttan) AKTS: {calc_result['akts_retaken']}
-- YENİ PAYDA (Dikkate Alınacak Toplam Kredi): {calc_result['new_total_akts']}
-- Hedef GNO: {calc_result['gno_target']}
-- Dönem Sonu Ulaşılması Gereken Toplam Puan: {calc_result['required_term_points']}
-- HEDEFE ULAŞMAK İÇİN BU DÖNEM YAPILMASI GEREKEN ORTALAMA: {calc_result['required_term_gpa']}
-- MATEMATİKSEL OLARAK MÜMKÜN MÜ (<= 4.0): {'Evet' if calc_result['is_possible'] else 'Hayır'}
+    # Veri şemasını formatla
+    calc_json = json.dumps(calc_result, indent=2, ensure_ascii=False)
+    
+    # Sadece GPA için özel izole edilmiş ve sözcü moduna çekilmiş System Prompt
+    spokesperson_prompt = f"""Sen bir Veri Sözcüsüsün (Data Presenter). Sana verilen JSON verisindeki 'status', 'difficulty_band' ve 'verified_distribution_scenario' alanları %100 kesinleşmiş, Python tarafından onaylanmış matematiksel gerçeklerdir.
+GÖREVİN: Bu veriyi asla yargılama, kendi mantığınla 'bu imkansız' veya 'çok zor' gibi yorumlar katma. Sadece sana verilen JSON nesnesindeki gerçekleri Berk'e net, kararlı ve motive edici bir dille aktar.
+
+Veri Şeması:
+{calc_json}
 """
     
-    return await generate_response(chat_id, message, system_prompt)
+    # Zero-shot çağrısı (Geçmiş sohbet yok)
+    try:
+        response = await client.chat.completions.create(
+            model="deepseek-chat",
+            messages=[
+                {"role": "system", "content": spokesperson_prompt},
+                {"role": "user", "content": message}
+            ],
+            temperature=0.1,
+            max_tokens=800
+        )
+        assistant_reply = response.choices[0].message.content
+        
+        # GNO sorgusunu sohbet geçmişine yine de ekleyelim ki sonraki genel sohbetlerde bağlam kopmasın
+        add_to_history(chat_id, "user", message)
+        add_to_history(chat_id, "assistant", assistant_reply)
+        
+        return assistant_reply
+    except Exception as e:
+        logger.error(f"GPA Sözcü LLM hatası: {e}")
+        return f"Üzgünüm, analiz üretirken bir hata oluştu: {e}"

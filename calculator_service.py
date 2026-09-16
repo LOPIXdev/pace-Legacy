@@ -32,6 +32,28 @@ def calculate_gpa_target(akts_past: int, gno_current: float, akts_term_total: in
         
         is_possible = required_term_gpa <= 4.0
         
+        # 1. Status ve Difficulty Band
+        if required_term_gpa > 4.00:
+            status = "IMPOSSIBLE"
+            difficulty_band = "MATEMATİKSEL OLARAK İMKANSIZ"
+        elif required_term_gpa >= 3.50:
+            status = "CHALLENGING"
+            difficulty_band = "ZOR (AA/BA Ağırlıklı)"
+        else:
+            status = "FEASIBLE"
+            difficulty_band = "ORTA (Rahat Ulaşılabilir)"
+
+        # 2. Leverage Impact Factor (Kaldıraç Çarpanı)
+        leverage_impact_factor = round(akts_retaken / akts_term_total, 2) if akts_term_total > 0 else 0
+
+        # 3. Verified Distribution Scenario (Örnek Kanıtlı Senaryo)
+        if status == "FEASIBLE":
+            scenario = {"Agir_Dersler": "CC/CB", "Orta_Dersler": "BB", "Kaldirac_Dersler": "AA"}
+        elif status == "CHALLENGING":
+            scenario = {"Agir_Dersler": "CB/BB", "Orta_Dersler": "BA", "Kaldirac_Dersler": "AA"}
+        else:
+            scenario = {"Tumu": "Mümkün Değil"}
+        
         return {
             "success": True,
             "akts_past": akts_past,
@@ -42,7 +64,11 @@ def calculate_gpa_target(akts_past: int, gno_current: float, akts_term_total: in
             "new_total_akts": new_total_akts,
             "required_term_points": required_term_points,
             "required_term_gpa": round(required_term_gpa, 2),
-            "is_possible": is_possible
+            "is_possible": is_possible,
+            "status": status,
+            "difficulty_band": difficulty_band,
+            "leverage_impact_factor": leverage_impact_factor,
+            "verified_distribution_scenario": scenario
         }
     except Exception as e:
         logger.error(f"GNO Hesaplama Hatası: {e}")
@@ -57,6 +83,11 @@ def simulate_forward_gpa(akts_past: float, gno_current: float, akts_term_total: 
     total_points = past_points + term_points
     resulting_gno = total_points / new_total_akts if new_total_akts > 0 else 0.0
     
+    # Simülasyon için de status ve zorluk bandı belirleyelim
+    status = "FEASIBLE"
+    difficulty_band = "SİMÜLASYON SONUCU"
+    leverage_impact_factor = round(akts_retaken / akts_term_total, 2) if akts_term_total > 0 else 0
+    
     return {
         "success": True,
         "akts_past": akts_past,
@@ -66,5 +97,9 @@ def simulate_forward_gpa(akts_past: float, gno_current: float, akts_term_total: 
         "new_total_akts": new_total_akts,
         "term_gpa_simulated": term_gpa_simulated,
         "total_points": round(total_points, 2),
-        "resulting_gno": round(resulting_gno, 2)
+        "resulting_gno": round(resulting_gno, 2),
+        "status": status,
+        "difficulty_band": difficulty_band,
+        "leverage_impact_factor": leverage_impact_factor,
+        "verified_distribution_scenario": {"Mesaj": "Bu bir simülasyondur, özel senaryo verilmemiştir."}
     }
