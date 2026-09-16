@@ -339,7 +339,8 @@ SADECE JSON formatında yanıt ver, başka hiçbir açıklama ekleme.
 GÖREV VE KATI KURALLAR (STRICT CONSTRAINTS):
 1. EĞER kullanıcı mesajında 'geçmiş AKTS' (akts_past) veya 'mevcut GNO' (gno_current) değerleri açıkça belirtilmemişse, KESİNLİKLE 0 YAZMA! Bu değerleri ZORUNLU OLARAK sana verilen 'Genel Bellek' (user_memory) veya 'Sohbet Geçmişi' içinden bulup çıkaracaksın (Örn: 127 kredi, 1.98 GNO).
 2. Yalnızca kullanıcı yeni dönem için 'alttan aldığı / tekrar ettiği' (retaken) ders kredisini belirtmemişse, akts_retaken değerini 0 alabilirsin.
-3. Hedef GNO (gno_target) ve bu dönemki toplam AKTS (akts_term_total) değerlerini son mesajdan veya sohbet geçmişinden tespit et.
+3. Kullanıcı "2.50 yapmak için ne yapmalıyım?" gibi bir HEDEF belirtiyorsa calculation_type değerini "target" yap ve gno_target'ı doldur.
+4. Kullanıcı "Tüm dersleri AA (4.00) yaparsam GNO'm kaç olur?" gibi İLERİ YÖNLÜ BİR SİMÜLASYON istiyorsa calculation_type değerini "simulate" yap, term_gpa_simulated değerini doldur (Örn: AA = 4.00) ve gno_target'ı 0 bırak.
 
 Sohbet Geçmişi:
 {history_text if history_text else "Yok"}
@@ -355,7 +356,9 @@ Beklenen JSON Formatı:
     "gno_current": float,
     "akts_term_total": int,
     "akts_retaken": int,
-    "gno_target": float
+    "gno_target": float,
+    "term_gpa_simulated": float,
+    "calculation_type": "string (target veya simulate)"
 }}
 """
     try:
@@ -376,21 +379,32 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
     if not variables:
         return "Matematiksel değişkenleri ayıklayamadım. Lütfen değerleri daha net belirtin."
         
-    calc_result = calculator_service.calculate_gpa_target(
-        akts_past=variables.get("akts_past", 0),
-        gno_current=variables.get("gno_current", 0.0),
-        akts_term_total=variables.get("akts_term_total", 0),
-        akts_retaken=variables.get("akts_retaken", 0),
-        gno_target=variables.get("gno_target", 0.0)
-    )
-    
-    if not calc_result.get("success"):
-        return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
-        
     system_prompt = build_base_system_prompt()
-    system_prompt += f"""
-
-[Sistem Notu: KESİN MATEMATİKSEL HESAPLAMA SONUÇLARI]
+    
+    if variables.get("calculation_type") == "simulate":
+        calc_result = calculator_service.simulate_forward_gpa(
+            akts_past=variables.get("akts_past", 0),
+            gno_current=variables.get("gno_current", 0.0),
+            akts_term_total=variables.get("akts_term_total", 0),
+            akts_retaken=variables.get("akts_retaken", 0),
+            term_gpa_simulated=variables.get("term_gpa_simulated", 0.0)
+        )
+        if not calc_result.get("success"):
+            return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
+            
+        system_prompt += f"""\n\n[Sistem Notu: İLERİ YÖNLÜ SİMÜLASYON SONUCU: Yeni Payda={calc_result['new_total_akts']}, Ulaşılan Toplam Puan={calc_result['total_points']}, DÖNEM SONU ÇIKACAK GNO={calc_result['resulting_gno']}]"""
+    else:
+        calc_result = calculator_service.calculate_gpa_target(
+            akts_past=variables.get("akts_past", 0),
+            gno_current=variables.get("gno_current", 0.0),
+            akts_term_total=variables.get("akts_term_total", 0),
+            akts_retaken=variables.get("akts_retaken", 0),
+            gno_target=variables.get("gno_target", 0.0)
+        )
+        if not calc_result.get("success"):
+            return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
+            
+        system_prompt += f"""\n\n[Sistem Notu: KESİN MATEMATİKSEL HESAPLAMA SONUÇLARI]
 Bu sonuçlar Python matematik motoru tarafından %100 kesinlikle hesaplanmıştır, asla değiştirme veya kendi hesabını yapma. Sadece bu sayıları baz alarak kullanıcıya koçluk yap.
 - Geçmiş AKTS: {calc_result['akts_past']}
 - Mevcut GNO: {calc_result['gno_current']}
