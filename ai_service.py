@@ -323,12 +323,23 @@ async def generate_summary(content: str) -> str:
 import json
 import calculator_service
 
-async def extract_gpa_variables(message: str) -> dict:
+async def extract_gpa_variables(message: str, chat_id: int) -> dict:
     user_memory = memory_service.get_user_memory()
-    prompt = f"""Kullanıcının aşağıdaki mesajından ve genel bellekten GNO hesaplaması için gerekli değişkenleri çıkar.
+    
+    # Sohbet geçmişini formatla
+    raw_history = get_history(chat_id)
+    history_text = ""
+    for msg in raw_history[-6:]:  # Son 6 mesaj
+        role = "Kullanıcı" if msg["role"] == "user" else "Pace"
+        history_text += f"{role}: {msg['content']}\n"
+    
+    prompt = f"""Kullanıcının son mesajından, SOHBET GEÇMİŞİNDEN ve genel bellekten GNO hesaplaması için gerekli değişkenleri çıkar.
 SADECE JSON formatında yanıt ver, başka hiçbir açıklama ekleme.
-Eğer kullanıcı mesajında geçmiş AKTS veya mevcut GNO belirtmemişse, bu bilgileri Genel Bellek'ten (user_memory) bul.
+Eğer kullanıcı son mesajında sadece yeni bir hedef belirtiyorsa (örn: 'Peki 3.80 yapabilir miyim?'), diğer kredileri (akts_past, akts_term vs.) önceki mesajlardan bul ve JSON'u eksiksiz doldur.
 Değer bulunamayanlar için 0 (veya 0.0) kullan.
+
+Sohbet Geçmişi:
+{history_text if history_text else "Yok"}
 
 Genel Bellek:
 {user_memory}
@@ -358,7 +369,7 @@ Beklenen JSON Formatı:
         return {}
 
 async def process_gpa_command(message: str, chat_id: int) -> str:
-    variables = await extract_gpa_variables(message)
+    variables = await extract_gpa_variables(message, chat_id)
     if not variables:
         return "Matematiksel değişkenleri ayıklayamadım. Lütfen değerleri daha net belirtin."
         
