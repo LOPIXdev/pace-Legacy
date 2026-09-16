@@ -123,7 +123,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             response = await ai_service.process_gpa_command(text, chat_id)
             await update.message.reply_text(response)
         else:
+            status_msg = await update.message.reply_text("⏳ Zihinsel bağlam kuruluyor, Notion kırılımları taranıyor (Bu işlem sayfa büyüklüğüne göre birkaç saniye sürebilir)...")
+            await context.bot.send_chat_action(chat_id=chat_id, action='typing')
             response = await ai_service.process_intent(intent, text, chat_id)
+            try:
+                await status_msg.delete()
+            except:
+                pass
             await update.message.reply_text(response)
     except Exception as e:
         logger.error(f"Error handling message: {e}")

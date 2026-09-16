@@ -69,25 +69,35 @@ def extract_page_mappings(identity_text: str = "") -> dict:
                 
     return mappings
 
+_notion_semaphore = None
+
+def get_semaphore():
+    global _notion_semaphore
+    if _notion_semaphore is None:
+        _notion_semaphore = asyncio.Semaphore(3)
+    return _notion_semaphore
+
 async def make_request(client, method, url, **kwargs):
     """Güvenli, hata tolere eden genel HTTP istek fonksiyonu."""
     if not NOTION_API_KEY:
         return None
         
-    try:
-        response = await client.request(method, url, headers=get_headers(), timeout=30.0, **kwargs)
-        if response.status_code == 429:
-            # Rate limit - basit fallback
-            await asyncio.sleep(1.5)
+    semaphore = get_semaphore()
+    async with semaphore:
+        try:
             response = await client.request(method, url, headers=get_headers(), timeout=30.0, **kwargs)
-        response.raise_for_status()
-        return response.json()
-    except httpx.HTTPError as e:
-        logger.error(f"HTTP Hatası ({method} {url}): {e}")
-        return None
-    except Exception as e:
-        logger.error(f"Bilinmeyen Hata ({method} {url}): {e}")
-        return None
+            if response.status_code == 429:
+                # Rate limit - basit fallback
+                await asyncio.sleep(1.5)
+                response = await client.request(method, url, headers=get_headers(), timeout=30.0, **kwargs)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as e:
+            logger.error(f"HTTP Hatası ({method} {url}): {e}")
+            return None
+        except Exception as e:
+            logger.error(f"Bilinmeyen Hata ({method} {url}): {e}")
+            return None
 
 def normalize_text(text: str) -> str:
     # Küçük harf, TR karakter koruma ve alfasayısal olmayanları silme
