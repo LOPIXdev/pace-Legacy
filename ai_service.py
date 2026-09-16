@@ -335,8 +335,11 @@ async def extract_gpa_variables(message: str, chat_id: int) -> dict:
     
     prompt = f"""Kullanıcının son mesajından, SOHBET GEÇMİŞİNDEN ve genel bellekten GNO hesaplaması için gerekli değişkenleri çıkar.
 SADECE JSON formatında yanıt ver, başka hiçbir açıklama ekleme.
-Eğer kullanıcı son mesajında sadece yeni bir hedef belirtiyorsa (örn: 'Peki 3.80 yapabilir miyim?'), diğer kredileri (akts_past, akts_term vs.) önceki mesajlardan bul ve JSON'u eksiksiz doldur.
-Değer bulunamayanlar için 0 (veya 0.0) kullan.
+
+GÖREV VE KATI KURALLAR (STRICT CONSTRAINTS):
+1. EĞER kullanıcı mesajında 'geçmiş AKTS' (akts_past) veya 'mevcut GNO' (gno_current) değerleri açıkça belirtilmemişse, KESİNLİKLE 0 YAZMA! Bu değerleri ZORUNLU OLARAK sana verilen 'Genel Bellek' (user_memory) veya 'Sohbet Geçmişi' içinden bulup çıkaracaksın (Örn: 127 kredi, 1.98 GNO).
+2. Yalnızca kullanıcı yeni dönem için 'alttan aldığı / tekrar ettiği' (retaken) ders kredisini belirtmemişse, akts_retaken değerini 0 alabilirsin.
+3. Hedef GNO (gno_target) ve bu dönemki toplam AKTS (akts_term_total) değerlerini son mesajdan veya sohbet geçmişinden tespit et.
 
 Sohbet Geçmişi:
 {history_text if history_text else "Yok"}
