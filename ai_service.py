@@ -37,18 +37,19 @@ def build_base_system_prompt() -> str:
     days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
     months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
     
+    real_today_str = f"{now.day} {months[now.month-1]} {now.year}, {days[now.weekday()]}"
+    current_time_str = now.strftime('%H:%M')
+    
     if now.hour < 3:
         logical_now = now - timedelta(days=1)
-        shift_note = f" (Reel Saat: {now.strftime('%H:%M')}. DİKKAT: Gece 03:00'e kadar mesai bitmediğinden mantıksal çalışma günümüz halen dündür. Bugünü {days[logical_now.weekday()]} olarak kabul et.)"
+        logical_day_str = f"{logical_now.day} {months[logical_now.month-1]} {logical_now.year}, {days[logical_now.weekday()]}"
+        time_context = f"ŞU ANKİ GERÇEK ZAMAN: {real_today_str} (Saat: {current_time_str}).\nGECE KUŞU KALKANI (DİKKAT): Şu an saat gece 03:00'ü geçmediği için, mesai ve çalışma anlamında gün henüz BİTMEDİ. Kullanıcı senden 'bugünün planını' veya görevlerini istediğinde, mantıksal olarak halen DÜN olan '{logical_day_str}' gününde olduğumuzu varsayacak ve planları buna göre değerlendireceksin. Ancak takvimsel olarak saat veya tarih sorulursa gerçek zamanı ({days[now.weekday()]} gününe bağlayan gece olduğumuzu) belirtebilirsin."
     else:
-        logical_now = now
-        shift_note = f" (Saat: {now.strftime('%H:%M')})"
-        
-    today_str = f"{logical_now.day} {months[logical_now.month-1]} {logical_now.year}, {days[logical_now.weekday()]}{shift_note}"
+        time_context = f"ŞU ANKİ ZAMAN: Bugün {real_today_str}. (Saat: {current_time_str}). Planlama ve tarih hesaplamalarını bu referansa göre yap."
     
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
-ŞU ANKİ ZAMAN: Bugün {today_str}. (Planlama ve tarih hesaplamalarını bu referansa göre yap).
+{time_context}
 
 HİBRİD BAĞLAM PROTOKOLÜ & SIFIR META-TALK:
 
