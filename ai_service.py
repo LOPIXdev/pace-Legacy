@@ -23,7 +23,7 @@ def add_to_history(chat_id: int, role: str, content: str):
     if len(chat_histories[chat_id]) > 10:
         chat_histories[chat_id] = chat_histories[chat_id][-10:]
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 def get_history(chat_id: int) -> list:
     return chat_histories.get(chat_id, [])
@@ -32,7 +32,8 @@ def build_base_system_prompt() -> str:
     user_memory = memory_service.get_user_memory()
     
     # Zaman çapası (Time Anchor) - Logical Day Shift (Gece Kuşu Kalkanı)
-    now = datetime.now()
+    tr_tz = timezone(timedelta(hours=3))
+    now = datetime.now(tr_tz)
     days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
     months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
     
