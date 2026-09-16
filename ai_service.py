@@ -23,7 +23,7 @@ def add_to_history(chat_id: int, role: str, content: str):
     if len(chat_histories[chat_id]) > 10:
         chat_histories[chat_id] = chat_histories[chat_id][-10:]
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 def get_history(chat_id: int) -> list:
     return chat_histories.get(chat_id, [])
@@ -31,11 +31,19 @@ def get_history(chat_id: int) -> list:
 def build_base_system_prompt() -> str:
     user_memory = memory_service.get_user_memory()
     
-    # Zaman çapası (Time Anchor)
+    # Zaman çapası (Time Anchor) - Logical Day Shift (Gece Kuşu Kalkanı)
     now = datetime.now()
     days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
     months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
-    today_str = f"{now.day} {months[now.month-1]} {now.year}, {days[now.weekday()]}"
+    
+    if now.hour < 3:
+        logical_now = now - timedelta(days=1)
+        shift_note = f" (Reel Saat: {now.strftime('%H:%M')}. DİKKAT: Gece 03:00'e kadar mesai bitmediğinden mantıksal çalışma günümüz halen dündür. Bugünü {days[logical_now.weekday()]} olarak kabul et.)"
+    else:
+        logical_now = now
+        shift_note = f" (Saat: {now.strftime('%H:%M')})"
+        
+    today_str = f"{logical_now.day} {months[logical_now.month-1]} {logical_now.year}, {days[logical_now.weekday()]}{shift_note}"
     
     return f"""Sen Pace'sin, kullanıcının Akademik Yönetim ve Not Asistanısın.
 
