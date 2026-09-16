@@ -79,6 +79,8 @@ async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /refresh: {e}")
         await update.message.reply_text("Önbellek temizlenirken bir hata oluştu.")
 
+pending_notion_writes = {}
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle normal free-text messages."""
     text = update.message.text
@@ -90,14 +92,32 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         import asyncio
         import notion_service
         
+
+        # Onay Bekleyen İşlem Kontrolü
+        if chat_id in pending_notion_writes:
+            lower_text = text.lower().strip()
+            if lower_text in ["evet", "onaylıyorum", "onayla", "ekle", "yaz", "ok", "yes"]:
+                pending_data = pending_notion_writes.pop(chat_id)
+                page_id = pending_data["page_id"]
+                content = pending_data["content"]
+                status_msg = await update.message.reply_text("⏳ Onay alındı, Notion'a aktarılıyor...")
+                asyncio.create_task(background_commit_task(content, page_id, status_msg, notion_service))
+                return
+            elif lower_text in ["hayır", "iptal", "vazgeç", "no"]:
+                pending_notion_writes.pop(chat_id)
+                await update.message.reply_text("❌ Notion'a yazma işlemi iptal edildi.")
+                return
+            else:
+                # Kullanıcı doğrudan başka bir şey sorduysa, pending state'i temizle ve devam et
+                pending_notion_writes.pop(chat_id)
         intent = await ai_service.get_intent(text, chat_id)
         
         if intent.startswith("APPEND_PAGE:"):
             parts = intent.replace("APPEND_PAGE:", "").split("|CONTENT_TYPE:")
             page_id = parts[0].strip()
-            status_msg = await update.message.reply_text("⏳ Analiz hazırlanıyor ve Notion'a işleniyor...")
+            status_msg = await update.message.reply_text("⏳ Taslak hazırlanıyor...")
             
-            asyncio.create_task(background_append_task(text, chat_id, page_id, status_msg, notion_service))
+            asyncio.create_task(background_draft_task(text, chat_id, page_id, status_msg, notion_service))
         elif intent == "CALCULATE_GPA":
             await update.message.reply_text("⏳ GNO ve kaldıraç hesaplamaları yapılıyor...")
             response = await ai_service.process_gpa_command(text, chat_id)
@@ -109,18 +129,26 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error handling message: {e}")
         await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
 
-async def background_append_task(text, chat_id, page_id, status_msg, notion_service):
+async def background_draft_task(text, chat_id, page_id, status_msg, notion_service):
     try:
+        import ai_service
         content = await ai_service.generate_append_content(text, chat_id, page_id)
-        await status_msg.edit_text("⏳ İçerik üretildi, Notion'a aktarılıyor...")
+        summary = await ai_service.generate_summary(content)
         
+        # Taslağı belleğe al
+        pending_notion_writes[chat_id] = {"page_id": page_id, "content": content}
+        
+        await status_msg.edit_text(f"📝 **Notion'a Eklenecek Taslak:**\n\n{summary}\n\nBu taslağı Notion'a eklememi onaylıyor musun? (Evet/Hayır)")
+    except Exception as e:
+        await status_msg.edit_text(f"❌ Taslak oluşturulurken hata: {e}")
+
+async def background_commit_task(content, page_id, status_msg, notion_service):
+    try:
         success = await notion_service.append_markdown_to_page(page_id, content)
-        
         if success:
-            summary = await ai_service.generate_summary(content)
-            await status_msg.edit_text(f"✅ Analiz başarıyla eklendi!\n\nÖzet:\n{summary}")
+            await status_msg.edit_text("✅ Analiz başarıyla Notion'a eklendi!")
         else:
-            await status_msg.edit_text("❌ İçerik üretildi ancak Notion'a eklenirken API hatası oluştu.")
+            await status_msg.edit_text("❌ İçerik Notion'a eklenirken API hatası oluştu.")
     except Exception as e:
         await status_msg.edit_text(f"❌ Kritik bir hata oluştu: {e}")
 

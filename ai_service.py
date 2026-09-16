@@ -385,6 +385,10 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
     akts_term_total = variables.get("akts_term_total") if variables.get("akts_term_total") is not None else static_vars["akts_term_total"]
     akts_retaken = variables.get("akts_retaken") if variables.get("akts_retaken") is not None else static_vars["akts_retaken"]
         
+    # Mevcut değişken atamalarını güvenli hale getir
+    raw_simulated = variables.get("term_gpa_simulated")
+    term_gpa_simulated = float(raw_simulated) if raw_simulated is not None else 0.0
+    
     system_prompt = build_base_system_prompt()
     
     if variables.get("calculation_type") == "simulate":
@@ -393,7 +397,7 @@ async def process_gpa_command(message: str, chat_id: int) -> str:
             gno_current=gno_current,
             akts_term_total=akts_term_total,
             akts_retaken=akts_retaken,
-            term_gpa_simulated=variables.get("term_gpa_simulated", 0.0)
+            term_gpa_simulated=term_gpa_simulated
         )
         if not calc_result.get("success"):
             return f"Hesaplama sırasında bir hata oluştu: {calc_result.get('error')}"
