@@ -324,10 +324,13 @@ import json
 import calculator_service
 
 def parse_static_memory_variables(memory_text: str) -> dict:
-    akts_past_match = re.search(r'(?i)geçmiş\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
-    gno_match = re.search(r'(?i)mevcut\s*gno\s*[:\-\=]\s*(\d[\.\,]\d+)', memory_text)
-    akts_term_match = re.search(r'(?i)aktif\s*dönem\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
-    akts_retaken_match = re.search(r'(?i)alttan\s*akts\s*[:\-\=]\s*(\d+)', memory_text)
+    # Markdown formatlarını (yıldız, alt çizgi vs.) temizle ki regex takılmasın
+    clean_text = memory_text.replace('*', '').replace('_', '')
+    
+    akts_past_match = re.search(r'(?i)geçmiş\s*akts\s*[:\-\=]\s*(\d+)', clean_text)
+    gno_match = re.search(r'(?i)mevcut\s*gno\s*[:\-\=]\s*(\d[\.\,]\d+)', clean_text)
+    akts_term_match = re.search(r'(?i)aktif\s*dönem\s*akts\s*[:\-\=]\s*(\d+)', clean_text)
+    akts_retaken_match = re.search(r'(?i)alttan\s*akts\s*[:\-\=]\s*(\d+)', clean_text)
     
     return {
         "akts_past": int(akts_past_match.group(1)) if akts_past_match else 0,
