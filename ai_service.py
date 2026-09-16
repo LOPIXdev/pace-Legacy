@@ -226,7 +226,7 @@ async def process_bugun_command(chat_id: int) -> str:
     system_prompt = build_base_system_prompt()
     
     if NOTION_DAILY_PAGE_ID:
-        page_content = await notion_service.get_cached_page_content(NOTION_DAILY_PAGE_ID)
+        page_content = await notion_service.get_cached_page_content(NOTION_DAILY_PAGE_ID, force_refresh=True)
         system_prompt += f"\n\n[Sistem Notu: Bugünün planlama sayfası içeriği:]\n{page_content}"
         prompt = "Lütfen bugünkü planlama sayfamı özetle."
     else:
