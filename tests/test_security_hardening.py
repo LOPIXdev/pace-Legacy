@@ -27,7 +27,7 @@ class _Filter:
 
 def _install_stubs():
     dotenv = types.ModuleType("dotenv")
-    dotenv.load_dotenv = lambda *a, **k: False
+    dotenv.dotenv_values = lambda *a, **k: {}
     sys.modules["dotenv"] = dotenv
 
     httpx = types.ModuleType("httpx")
@@ -46,10 +46,7 @@ def _install_stubs():
 
     class AsyncOpenAI:
         def __init__(self, *a, **k):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._fail))
-
-        async def _fail(self, *a, **k):
-            raise AssertionError("LLM must not be called in tests")
+            raise AssertionError("Tests must explicitly mock DeepSeek client construction")
 
     openai.AsyncOpenAI = AsyncOpenAI
     sys.modules["openai"] = openai
@@ -85,13 +82,13 @@ def _load(env):
     with mock.patch.dict(os.environ, env, clear=False):
         for name in ("security", "config", "memory_service", "notion_service", "calculator_service", "ai_service", "bot"):
             sys.modules.pop(name, None)
-        with mock.patch("os.makedirs"):
+        with mock.patch("os.makedirs"), mock.patch("pace_runtime.require_safe_runtime"):
             mods = {n: importlib.import_module(n) for n in ("security", "config", "notion_service", "ai_service", "bot")}
     return mods
 
 
-def _update(user_id=424242, chat_type="private", text="merhaba"):
-    msg = SimpleNamespace(text=text, chat_id=99, reply_text=mock.AsyncMock())
+def _update(user_id=424242, chat_type="private", text="merhaba", chat_id=99):
+    msg = SimpleNamespace(text=text, chat_id=chat_id, reply_text=mock.AsyncMock())
     return SimpleNamespace(effective_user=SimpleNamespace(id=user_id), effective_chat=SimpleNamespace(type=chat_type), message=msg)
 
 
@@ -187,15 +184,17 @@ class BotAuthorization(unittest.TestCase):
 
     def test_expired_or_foreign_confirmation_does_not_write(self):
         commit = mock.AsyncMock()
-        with mock.patch.object(self.bot, "background_commit_task", commit), \
-             mock.patch.object(self.bot.ai_service, "get_intent", mock.AsyncMock(return_value="NO_SEARCH")), \
-             mock.patch.object(self.bot.ai_service, "process_intent", mock.AsyncMock(return_value="ok")):
-            self.bot.pending_notion_writes[99] = {"page_id": KNOWN, "content": "x", "user_id": 424242, "created": -10_000}
-            run(self.bot.handle_message(_update(text="evet"), SimpleNamespace(bot=mock.AsyncMock())))
-            self.bot.pending_notion_writes[99] = {"page_id": KNOWN, "content": "x", "user_id": 5, "created": __import__("time").monotonic()}
-            run(self.bot.handle_message(_update(text="evet"), SimpleNamespace(bot=mock.AsyncMock())))
+        with mock.patch.object(self.bot, "background_commit_task", commit):
+            expiry = self.bot.time.monotonic() - 1
+            expired = self.bot.DraftRequest("expired", 99, 424242, KNOWN, expiry)
+            self.bot.pending_notion_writes[99] = self.bot.PendingDraft(expired, "fixture", expiry)
+            run(self.bot.handle_message(_update(text="onayla expired"), SimpleNamespace()))
+            self.assertNotIn(99, self.bot.pending_notion_writes)
+            expiry += 60
+            foreign = self.bot.DraftRequest("foreign", 99, 5, KNOWN, expiry)
+            self.bot.pending_notion_writes[99] = self.bot.PendingDraft(foreign, "fixture", expiry)
+            run(self.bot.handle_message(_update(text="onayla foreign"), SimpleNamespace()))
         commit.assert_not_called()
-        self.assertNotIn(99, self.bot.pending_notion_writes)
 
     def test_append_to_unknown_page_is_rejected(self):
         draft = mock.AsyncMock()
@@ -249,7 +248,7 @@ class NotionBoundaries(unittest.TestCase):
         self.assertFalse(any("PRIVATE-NOTE-CONTENT" in line for line in logs.output))
 
     def test_llm_supplied_invalid_ids_do_not_reach_notion(self):
-        ai = self.m["ai_service"]
+        ai = _load(dict(ENV, DEEPSEEK_API_KEY="test-only-enabled"))["ai_service"]
         with mock.patch.object(ai, "generate_response", mock.AsyncMock(return_value="ok")), \
              mock.patch.object(ai, "build_base_system_prompt", lambda: "sys"), \
              mock.patch.object(ai.notion_service, "get_cached_page_content", mock.AsyncMock(side_effect=AssertionError("no fetch"))):

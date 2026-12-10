@@ -1,3 +1,9 @@
+from pace_runtime import require_safe_runtime
+
+require_safe_runtime()
+
+from functools import lru_cache
+from inspect import signature
 import os
 import re
 from openai import AsyncOpenAI
@@ -8,10 +14,26 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-client = AsyncOpenAI(
-    api_key=DEEPSEEK_API_KEY,
-    base_url="https://api.deepseek.com"
-)
+DEEPSEEK_DISABLED = "Lütfen DEEPSEEK_API_KEY ortam değişkenini yapılandırın."
+
+
+@lru_cache(maxsize=1)
+def _deepseek_client(key):
+    if not key:
+        raise RuntimeError(DEEPSEEK_DISABLED)
+    # Newer SDK versions infer additional OpenAI credentials from the environment.
+    supported = signature(AsyncOpenAI).parameters
+    no_ambient_credentials = {
+        name: "" for name in ("admin_api_key", "webhook_secret") if name in supported
+    }
+    return AsyncOpenAI(
+        api_key=key, base_url="https://api.deepseek.com",
+        organization="", project="", **no_ambient_credentials,
+    )
+
+
+async def _deepseek_completion(**options):
+    return await _deepseek_client(DEEPSEEK_API_KEY).chat.completions.create(**options)
 
 chat_histories = {} 
 active_courses = {} # chat_id -> (alias, page_id)
@@ -84,16 +106,16 @@ Kullanıcı Kimliği ve Genel Bellek (Yerel Bellek):
 {user_memory}
 """
 
-async def generate_response(chat_id: int, prompt: str, system_context: str) -> str:
+async def generate_response(chat_id: int, prompt: str, system_context: str, *, raise_on_error=False) -> str:
     if not DEEPSEEK_API_KEY:
-        return "Lütfen DEEPSEEK_API_KEY ortam değişkenini yapılandırın."
+        return DEEPSEEK_DISABLED
         
     messages = [{"role": "system", "content": system_context}]
     messages.extend(get_history(chat_id))
     messages.append({"role": "user", "content": prompt})
     
     try:
-        response = await client.chat.completions.create(
+        response = await _deepseek_completion(
             model="deepseek-chat",
             messages=messages,
             temperature=0.1,
@@ -107,12 +129,16 @@ async def generate_response(chat_id: int, prompt: str, system_context: str) -> s
         return assistant_reply
     except Exception as e:
         logger.error(f"DeepSeek ile iletişim hatası: {e}")
+        if raise_on_error:
+            raise
         return f"Üzgünüm, yanıt üretirken bir hata oluştu: {e}"
 
 # --- PROCESS FUNCTIONS ---
 
 
 async def get_intent(message: str, chat_id: int) -> str:
+    if not DEEPSEEK_API_KEY:
+        return "NO_SEARCH"
     identity_content = memory_service.get_user_memory()
     mappings = await notion_service.extract_page_mappings(identity_content)
     mappings.update(notion_service.discovered_subpages)
@@ -150,7 +176,7 @@ Mesaj: "{message}"
 SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH vs)."""
 
     try:
-        intent_response = await client.chat.completions.create(
+        intent_response = await _deepseek_completion(
             model="deepseek-chat",
             messages=[{"role": "user", "content": intent_extraction_prompt}],
             temperature=0.0,
@@ -162,6 +188,8 @@ SADECE istenilen formatta yanıt ver (örn: ID: xyz, FETCH_BLOCK: abc, NO_SEARCH
         return "NO_SEARCH"
 
 async def process_intent(search_result: str, message: str, chat_id: int) -> str:
+    if not DEEPSEEK_API_KEY:
+        return DEEPSEEK_DISABLED
     notion_context = ""
     
     if search_result.startswith("ID:"):
@@ -241,6 +269,8 @@ async def process_intent(search_result: str, message: str, chat_id: int) -> str:
     return await generate_response(chat_id, message, system_prompt)
 
 async def process_bugun_command(chat_id: int) -> str:
+    if not DEEPSEEK_API_KEY:
+        return DEEPSEEK_DISABLED
     system_prompt = build_base_system_prompt()
     
     if NOTION_DAILY_PAGE_ID:
@@ -253,6 +283,8 @@ async def process_bugun_command(chat_id: int) -> str:
     return await generate_response(chat_id, prompt, system_prompt)
 
 async def process_ders_command(ders_adi: str, chat_id: int) -> str:
+    if not DEEPSEEK_API_KEY:
+        return DEEPSEEK_DISABLED
     system_prompt = build_base_system_prompt()
     
     identity_content = memory_service.get_user_memory()
@@ -310,6 +342,8 @@ async def process_sync_command(ders_adi: str, chat_id: int) -> str:
     return f"❌ '{ders_adi}' bulunamadı. Lütfen kayıtlı ders adlarından birini girin."
 
 async def generate_append_content(message: str, chat_id: int, page_id: str) -> str:
+    if not DEEPSEEK_API_KEY:
+        raise RuntimeError(DEEPSEEK_DISABLED)
     content = await notion_service.get_cached_page_content(page_id, force_refresh=True)
     prompt = f"""Kullanıcı senden aşağıdaki sayfanın EN ALTINA bir içerik eklemeni/yazmanı istiyor.
 SADECE Notion'a doğrudan eklenecek içeriği Markdown formatında yaz. Hiçbir meta-açıklama, 'İşte analiz:' veya '```markdown' kod bloğu ekleme. Doğrudan yazılacak metni ver.
@@ -319,11 +353,16 @@ Kullanıcının İsteği: {message}
 Mevcut Sayfa İçeriği:
 {content}
 """
-    return await generate_response(chat_id, prompt, "Sen bir Notion yazıcısısın. Sadece eklenecek içeriği üret.")
+    return await generate_response(
+        chat_id, prompt, "Sen bir Notion yazıcısısın. Sadece eklenecek içeriği üret.",
+        raise_on_error=True,
+    )
 
 async def generate_summary(content: str) -> str:
+    if not DEEPSEEK_API_KEY:
+        return DEEPSEEK_DISABLED
     try:
-        response = await client.chat.completions.create(
+        response = await _deepseek_completion(
             model="deepseek-chat",
             messages=[
                 {"role": "system", "content": "Sen bir özetleyicisin."},
@@ -358,6 +397,8 @@ def parse_static_memory_variables(memory_text: str) -> dict:
     }
 
 async def extract_gpa_variables(message: str, chat_id: int) -> dict:
+    if not DEEPSEEK_API_KEY:
+        return {}
     prompt = f"""Sen bir JSON çıkarıcısın. SADECE kullanıcının SON MESAJINDA açıkça belirttiği sayısal değerleri JSON formatında dön.
 KURAL: Kullanıcının mesajında açıkça geçmeyen alanlar için KESİNLİKLE sayı uydurma veya arama yapma, o alanları null olarak bırak.
 Kullanıcı "2.50 yapmak için" diyorsa calculation_type "target", "AA alırsam GNO'm kaç olur" diyorsa calculation_type "simulate" yap.
@@ -376,7 +417,7 @@ Beklenen JSON Formatı:
 }}
 """
     try:
-        response = await client.chat.completions.create(
+        response = await _deepseek_completion(
             model="deepseek-chat",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.0,
@@ -389,6 +430,8 @@ Beklenen JSON Formatı:
         return {}
 
 async def process_gpa_command(message: str, chat_id: int) -> str:
+    if not DEEPSEEK_API_KEY:
+        return DEEPSEEK_DISABLED
     variables = await extract_gpa_variables(message, chat_id)
     if not variables:
         return "Matematiksel değişkenleri ayıklayamadım. Lütfen değerleri daha net belirtin."
@@ -441,7 +484,7 @@ Veri Şeması:
     
     # Zero-shot çağrısı (Geçmiş sohbet yok)
     try:
-        response = await client.chat.completions.create(
+        response = await _deepseek_completion(
             model="deepseek-chat",
             messages=[
                 {"role": "system", "content": spokesperson_prompt},

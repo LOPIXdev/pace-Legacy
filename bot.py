@@ -1,11 +1,23 @@
+if __name__ == "__main__":
+    raise SystemExit("Use the isolated launcher described in SAFE_LAUNCH.md.")
+
+from pace_runtime import require_safe_runtime
+
+require_safe_runtime()
+
+import asyncio
+from dataclasses import dataclass
+import functools
+from io import BytesIO
 import logging
 import time
-import functools
+from uuid import uuid4
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
 from config import TELEGRAM_BOT_TOKEN, NOTION_API_KEY, DEEPSEEK_API_KEY, PACE_OWNER_TELEGRAM_ID
 import ai_service
 import memory_service
+import notion_service
 import security
 
 # Logging yapılandırması
@@ -98,7 +110,51 @@ async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /refresh: {e}")
         await update.message.reply_text("Önbellek temizlenirken bir hata oluştu.")
 
-pending_notion_writes = {}
+@dataclass(frozen=True)
+class DraftRequest:
+    draft_id: str
+    chat_id: int
+    user_id: int
+    page_id: str
+    expires_at: float
+
+
+@dataclass(frozen=True)
+class PendingDraft:
+    request: DraftRequest
+    content: str
+    expires_at: float
+
+
+pending_notion_writes: dict[int, DraftRequest | PendingDraft] = {}
+
+
+def active_draft(chat_id):
+    draft = pending_notion_writes.get(chat_id)
+    if draft is not None and draft.expires_at <= time.monotonic():
+        del pending_notion_writes[chat_id]
+        return None
+    return draft
+
+
+async def handle_draft_decision(update, action, draft_id):
+    chat_id = update.message.chat_id
+    draft = active_draft(chat_id)
+    if (not isinstance(draft, PendingDraft)
+            or draft.request.draft_id != draft_id
+            or draft.request.chat_id != chat_id
+            or draft.request.user_id != update.effective_user.id):
+        await update.message.reply_text("❌ Bu taslak için geçerli bir onay bulunamadı.")
+        return
+
+    # No await between matching and consuming the one-time approval.
+    del pending_notion_writes[chat_id]
+    if action == "iptal":
+        await update.message.reply_text("❌ Notion'a yazma işlemi iptal edildi.")
+        return
+    status_msg = await update.message.reply_text("⏳ Onay alındı, Notion'a aktarılıyor...")
+    await background_commit_task(draft, status_msg)
+
 
 @owner_only
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -112,31 +168,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        import asyncio
-        import notion_service
-        
+        action, _, draft_id = text.strip().lower().partition(" ")
+        if action in {"onayla", "iptal"}:
+            await handle_draft_decision(update, action, draft_id.strip())
+            return
 
-        # Onay Bekleyen İşlem Kontrolü
-        pending = pending_notion_writes.get(chat_id)
-        if pending and (time.monotonic() - pending["created"] > security.PENDING_WRITE_TTL_SECONDS
-                        or pending["user_id"] != update.effective_user.id):
-            pending_notion_writes.pop(chat_id, None)
-        if chat_id in pending_notion_writes:
-            lower_text = text.lower().strip()
-            if lower_text in ["evet", "onaylıyorum", "onayla", "ekle", "yaz", "ok", "yes"]:
-                pending_data = pending_notion_writes.pop(chat_id)
-                page_id = pending_data["page_id"]
-                content = pending_data["content"]
-                status_msg = await update.message.reply_text("⏳ Onay alındı, Notion'a aktarılıyor...")
-                asyncio.create_task(background_commit_task(content, page_id, status_msg, notion_service))
-                return
-            elif lower_text in ["hayır", "iptal", "vazgeç", "no"]:
-                pending_notion_writes.pop(chat_id)
-                await update.message.reply_text("❌ Notion'a yazma işlemi iptal edildi.")
-                return
-            else:
-                # Kullanıcı doğrudan başka bir şey sorduysa, pending state'i temizle ve devam et
-                pending_notion_writes.pop(chat_id)
         intent = await ai_service.get_intent(text, chat_id)
         
         if intent.startswith("APPEND_PAGE:"):
@@ -146,9 +182,21 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 logger.warning("Geçersiz veya bilinmeyen Notion yazma hedefi reddedildi.")
                 await update.message.reply_text("❌ Yazma hedefi doğrulanamadı; işlem yapılmadı.")
                 return
-            status_msg = await update.message.reply_text("⏳ Taslak hazırlanıyor...")
-            
-            asyncio.create_task(background_draft_task(text, chat_id, page_id, status_msg, notion_service, update.effective_user.id))
+            if active_draft(chat_id) is not None:
+                await update.message.reply_text("Önce mevcut taslağın işlemini tamamlayın.")
+                return
+            request = DraftRequest(
+                uuid4().hex, chat_id, update.effective_user.id, page_id,
+                time.monotonic() + security.PENDING_WRITE_TTL_SECONDS,
+            )
+            pending_notion_writes[chat_id] = request
+            try:
+                status_msg = await update.message.reply_text("⏳ Taslak hazırlanıyor...")
+            except BaseException:
+                if pending_notion_writes.get(chat_id) is request:
+                    del pending_notion_writes[chat_id]
+                raise
+            asyncio.create_task(background_draft_task(text, request, status_msg))
         elif intent == "CALCULATE_GPA":
             await update.message.reply_text("⏳ GNO ve kaldıraç hesaplamaları yapılıyor...")
             response = await ai_service.process_gpa_command(text, chat_id)
@@ -166,28 +214,56 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error handling message: {e}")
         await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
 
-async def background_draft_task(text, chat_id, page_id, status_msg, notion_service, user_id):
+async def background_draft_task(text, request, status_msg):
     try:
-        import ai_service
-        content = await ai_service.generate_append_content(text, chat_id, page_id)
-        summary = await ai_service.generate_summary(content)
-        
-        # Taslağı belleğe al
-        pending_notion_writes[chat_id] = {"page_id": page_id, "content": content, "user_id": user_id, "created": time.monotonic()}
-        
-        await status_msg.edit_text(f"📝 **Notion'a Eklenecek Taslak (hedef: {page_id}):**\n\n{summary}\n\nBu taslağı Notion'a eklememi onaylıyor musun? (Evet/Hayır)")
-    except Exception as e:
-        await status_msg.edit_text(f"❌ Taslak oluşturulurken hata: {e}")
+        if active_draft(request.chat_id) is not request:
+            return
+        content = await ai_service.generate_append_content(text, request.chat_id, request.page_id)
+        if active_draft(request.chat_id) is not request:
+            return
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Empty Notion draft")
+        header = f"📝 Notion taslağı (hedef: {request.page_id})"
+        instructions = (
+            f"Onaylamak için: onayla {request.draft_id}\n"
+            f"İptal etmek için: iptal {request.draft_id}"
+        )
+        preview = f"{header}\n\n{content}\n\n{instructions}"
+        if len(preview.encode("utf-16-le")) // 2 <= 4096:
+            await status_msg.edit_text(preview, disable_web_page_preview=True)
+        else:
+            await status_msg.reply_document(
+                document=BytesIO(content.encode("utf-8")),
+                filename="notion-taslagi.md",
+                caption=f"{header}\n\n{instructions}",
+            )
+        if active_draft(request.chat_id) is request:
+            pending_notion_writes[request.chat_id] = PendingDraft(
+                request, content, time.monotonic() + security.PENDING_WRITE_TTL_SECONDS
+            )
+    except Exception:
+        logger.warning("Notion taslağı hazırlanamadı veya gösterilemedi.")
+        if active_draft(request.chat_id) is request:
+            try:
+                await status_msg.edit_text("❌ Taslak gösterilemedi. Notion'a yazılmadı.")
+            except Exception:
+                logger.warning("Taslak durum mesajı güncellenemedi.")
+    finally:
+        if pending_notion_writes.get(request.chat_id) is request:
+            del pending_notion_writes[request.chat_id]
 
-async def background_commit_task(content, page_id, status_msg, notion_service):
+
+async def background_commit_task(draft, status_msg):
     try:
-        success = await notion_service.append_markdown_to_page(page_id, content)
+        success = await notion_service.append_markdown_to_page(draft.request.page_id, draft.content)
         if success:
             await status_msg.edit_text("✅ Analiz başarıyla Notion'a eklendi!")
         else:
             await status_msg.edit_text("❌ İçerik Notion'a eklenirken API hatası oluştu.")
-    except Exception as e:
-        await status_msg.edit_text(f"❌ Kritik bir hata oluştu: {e}")
+    except Exception:
+        logger.error("Notion yazma işlemi tamamlanamadı.")
+        await status_msg.edit_text("❌ Notion yazma işlemi tamamlanamadı.")
+
 
 def main():
     """Start the bot."""
@@ -214,6 +290,3 @@ def main():
 
     logger.info("Bot başlatılıyor...")
     application.run_polling(allowed_updates=[Update.MESSAGE])
-
-if __name__ == '__main__':
-    main()

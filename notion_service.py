@@ -1,3 +1,7 @@
+from pace_runtime import require_safe_runtime
+
+require_safe_runtime()
+
 import httpx
 from config import NOTION_API_KEY, NOTION_DAILY_PAGE_ID
 from security import normalize_notion_id, MAX_APPEND_BLOCKS
