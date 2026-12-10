@@ -166,8 +166,11 @@ async def process_intent(search_result: str, message: str, chat_id: int) -> str:
     
     if search_result.startswith("ID:"):
         parts = search_result.replace("ID:", "").split("|ALIAS:")
-        page_id = parts[0].strip()
+        page_id = notion_service.normalize_notion_id(parts[0])
         alias = parts[1].strip() if len(parts) > 1 else page_id
+        if not page_id:
+            logger.warning("Niyet çıktısındaki geçersiz Notion ID yok sayıldı.")
+            return await generate_response(chat_id, message, build_base_system_prompt())
         
         active_courses[chat_id] = (alias, page_id)
         
@@ -192,7 +195,10 @@ async def process_intent(search_result: str, message: str, chat_id: int) -> str:
             notion_context = f"\n\n[Sistem Notu: '{alias}' (ID: {page_id}) Sayfasının Güncel İçeriği:]\n{local_content}"
             
     elif search_result.startswith("FETCH_BLOCK:"):
-        block_id = search_result.replace("FETCH_BLOCK:", "").strip()
+        block_id = notion_service.normalize_notion_id(search_result.replace("FETCH_BLOCK:", ""))
+        if not block_id:
+            logger.warning("Niyet çıktısındaki geçersiz blok ID yok sayıldı.")
+            return await generate_response(chat_id, message, build_base_system_prompt())
         logger.info(f"Cache Miss (Lazy Fetch): Block ID {block_id} çekiliyor.")
         
         # Sadece belirli bir bloğu Notion'dan çek

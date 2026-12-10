@@ -1,5 +1,6 @@
 import httpx
-from config import NOTION_API_KEY
+from config import NOTION_API_KEY, NOTION_DAILY_PAGE_ID
+from security import normalize_notion_id, MAX_APPEND_BLOCKS
 import logging
 import asyncio
 import time
@@ -29,6 +30,18 @@ def get_headers():
 _page_mappings_cache = None
 _page_mappings_timestamp = 0
 MAPPINGS_CACHE_TTL = 3600
+
+def validated_write_target(page_id):
+    """Write boundary: a well-formed ID that is a known catalog, discovered or daily page."""
+    target = normalize_notion_id(page_id)
+    if not target:
+        return None
+    known = set()
+    for pid in list((_page_mappings_cache or {}).values()) + list(discovered_subpages.values()) + [NOTION_DAILY_PAGE_ID]:
+        norm = normalize_notion_id(pid)
+        if norm:
+            known.add(norm)
+    return target if target in known else None
 
 async def extract_page_mappings(identity_text: str = "") -> dict:
     """
@@ -324,6 +337,10 @@ async def get_page_content(client, block_id: str, depth: int = 0, max_depth: int
     return "\n".join(content)
 
 async def get_cached_page_content(page_id: str, max_depth: int = 15, force_refresh: bool = False) -> str:
+    page_id = normalize_notion_id(page_id)
+    if not page_id:
+        logger.warning("Geçersiz Notion ID reddedildi.")
+        return ""
     current_time = time.time()
     if not force_refresh and page_id in page_cache:
         content, timestamp = page_cache[page_id]
@@ -339,11 +356,7 @@ async def get_cached_page_content(page_id: str, max_depth: int = 15, force_refre
     if content:
         page_cache[page_id] = (content, current_time)
         
-        logger.info(f"\n====== NOTION ÇEKİM RAPORU ======")
-        logger.info(f"Karakter Sayısı: {len(content)}")
-        preview = content[:1000] + ("\n... (DEVAMI VAR)" if len(content) > 1000 else "")
-        logger.info(f"Önizleme:\n{preview}")
-        logger.info(f"=================================\n")
+        logger.info(f"[NOTION ÇEKİM] Karakter Sayısı: {len(content)}")
         
     return content
 
@@ -389,6 +402,10 @@ async def search_notion(query: str) -> str:
 
 async def append_markdown_to_page(page_id: str, markdown_text: str) -> bool:
     if not NOTION_API_KEY:
+        return False
+    page_id = validated_write_target(page_id)
+    if not page_id:
+        logger.warning("Notion yazma hedefi doğrulanamadı; yazma reddedildi.")
         return False
         
     url = f"{BASE_URL}/blocks/{page_id}/children"
@@ -444,6 +461,10 @@ async def append_markdown_to_page(page_id: str, markdown_text: str) -> bool:
                 "paragraph": {"rich_text": [{"type": "text", "text": {"content": line}}]}
             })
             
+    if len(blocks) > MAX_APPEND_BLOCKS:
+        logger.warning("Notion yazma boyutu sınırı aşıldı; yazma reddedildi.")
+        return False
+
     import asyncio
     chunk_size = 100
     for i in range(0, len(blocks), chunk_size):

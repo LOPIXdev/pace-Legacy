@@ -1,0 +1,3 @@
+# SP1.0 security hardening: never track real credentials or runtime Notion caches
+.env
+memory/courses/

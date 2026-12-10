@@ -3,3 +3,4 @@ openai
 httpx
 python-dotenv
 
+certifi>=2026.10.18

@@ -1,9 +1,12 @@
 import logging
+import time
+import functools
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
-from config import TELEGRAM_BOT_TOKEN
+from config import TELEGRAM_BOT_TOKEN, NOTION_API_KEY, DEEPSEEK_API_KEY, PACE_OWNER_TELEGRAM_ID
 import ai_service
 import memory_service
+import security
 
 # Logging yapılandırması
 logging.basicConfig(
@@ -11,7 +14,19 @@ logging.basicConfig(
     level=logging.INFO
 )
 logger = logging.getLogger(__name__)
+security.install_log_redaction((TELEGRAM_BOT_TOKEN, NOTION_API_KEY, DEEPSEEK_API_KEY))
 
+def owner_only(handler):
+    """Fail closed: ignore every update that is not from the owner in a private chat."""
+    @functools.wraps(handler)
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not security.is_authorized(update, PACE_OWNER_TELEGRAM_ID):
+            logger.warning("Yetkisiz güncelleme yok sayıldı.")
+            return
+        return await handler(update, context)
+    return wrapper
+
+@owner_only
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /start command."""
     welcome_text = (
@@ -24,6 +39,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     await update.message.reply_text(welcome_text)
 
+@owner_only
 async def bugun_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /bugun command."""
     chat_id = update.message.chat_id
@@ -36,6 +52,7 @@ async def bugun_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /bugun: {e}")
         await update.message.reply_text("Günlük plan getirilirken bir hata oluştu.")
 
+@owner_only
 async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /ders command."""
     chat_id = update.message.chat_id
@@ -53,6 +70,7 @@ async def ders_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /ders: {e}")
         await update.message.reply_text("Ders notları getirilirken bir hata oluştu.")
 
+@owner_only
 async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /sync command."""
     chat_id = update.message.chat_id
@@ -70,6 +88,7 @@ async def sync_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error in /sync: {e}")
         await update.message.reply_text("Senkronizasyon sırasında bir hata oluştu.")
 
+@owner_only
 async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle the /refresh or /clear_cache command."""
     try:
@@ -81,11 +100,15 @@ async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 pending_notion_writes = {}
 
+@owner_only
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle normal free-text messages."""
     text = update.message.text
     chat_id = update.message.chat_id
     if not text:
+        return
+    if len(text) > security.MAX_MESSAGE_CHARS:
+        await update.message.reply_text("Mesaj çok uzun.")
         return
 
     try:
@@ -94,6 +117,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
 
         # Onay Bekleyen İşlem Kontrolü
+        pending = pending_notion_writes.get(chat_id)
+        if pending and (time.monotonic() - pending["created"] > security.PENDING_WRITE_TTL_SECONDS
+                        or pending["user_id"] != update.effective_user.id):
+            pending_notion_writes.pop(chat_id, None)
         if chat_id in pending_notion_writes:
             lower_text = text.lower().strip()
             if lower_text in ["evet", "onaylıyorum", "onayla", "ekle", "yaz", "ok", "yes"]:
@@ -114,10 +141,14 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         if intent.startswith("APPEND_PAGE:"):
             parts = intent.replace("APPEND_PAGE:", "").split("|CONTENT_TYPE:")
-            page_id = parts[0].strip()
+            page_id = notion_service.validated_write_target(parts[0])
+            if not page_id:
+                logger.warning("Geçersiz veya bilinmeyen Notion yazma hedefi reddedildi.")
+                await update.message.reply_text("❌ Yazma hedefi doğrulanamadı; işlem yapılmadı.")
+                return
             status_msg = await update.message.reply_text("⏳ Taslak hazırlanıyor...")
             
-            asyncio.create_task(background_draft_task(text, chat_id, page_id, status_msg, notion_service))
+            asyncio.create_task(background_draft_task(text, chat_id, page_id, status_msg, notion_service, update.effective_user.id))
         elif intent == "CALCULATE_GPA":
             await update.message.reply_text("⏳ GNO ve kaldıraç hesaplamaları yapılıyor...")
             response = await ai_service.process_gpa_command(text, chat_id)
@@ -135,16 +166,16 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error handling message: {e}")
         await update.message.reply_text("Mesaj işlenirken bir hata oluştu.")
 
-async def background_draft_task(text, chat_id, page_id, status_msg, notion_service):
+async def background_draft_task(text, chat_id, page_id, status_msg, notion_service, user_id):
     try:
         import ai_service
         content = await ai_service.generate_append_content(text, chat_id, page_id)
         summary = await ai_service.generate_summary(content)
         
         # Taslağı belleğe al
-        pending_notion_writes[chat_id] = {"page_id": page_id, "content": content}
+        pending_notion_writes[chat_id] = {"page_id": page_id, "content": content, "user_id": user_id, "created": time.monotonic()}
         
-        await status_msg.edit_text(f"📝 **Notion'a Eklenecek Taslak:**\n\n{summary}\n\nBu taslağı Notion'a eklememi onaylıyor musun? (Evet/Hayır)")
+        await status_msg.edit_text(f"📝 **Notion'a Eklenecek Taslak (hedef: {page_id}):**\n\n{summary}\n\nBu taslağı Notion'a eklememi onaylıyor musun? (Evet/Hayır)")
     except Exception as e:
         await status_msg.edit_text(f"❌ Taslak oluşturulurken hata: {e}")
 
@@ -163,22 +194,26 @@ def main():
     if not TELEGRAM_BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN yapılandırılmamış. .env dosyasını kontrol edin.")
         return
+    if PACE_OWNER_TELEGRAM_ID is None:
+        logger.error("PACE_OWNER_TELEGRAM_ID yapılandırılmamış; bot güvenli şekilde devre dışı.")
+        return
+    owner_filter = filters.User(user_id=PACE_OWNER_TELEGRAM_ID) & filters.ChatType.PRIVATE
 
     application = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
 
     # Komut İşleyicileri
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("bugun", bugun_command))
-    application.add_handler(CommandHandler("ders", ders_command))
-    application.add_handler(CommandHandler("sync", sync_command))
-    application.add_handler(CommandHandler("refresh", refresh_command))
-    application.add_handler(CommandHandler("clear_cache", refresh_command))
+    application.add_handler(CommandHandler("start", start, filters=owner_filter))
+    application.add_handler(CommandHandler("bugun", bugun_command, filters=owner_filter))
+    application.add_handler(CommandHandler("ders", ders_command, filters=owner_filter))
+    application.add_handler(CommandHandler("sync", sync_command, filters=owner_filter))
+    application.add_handler(CommandHandler("refresh", refresh_command, filters=owner_filter))
+    application.add_handler(CommandHandler("clear_cache", refresh_command, filters=owner_filter))
 
     # Serbest metin mesaj işleyicisi (Komutlar hariç her şey)
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    application.add_handler(MessageHandler(owner_filter & filters.TEXT & ~filters.COMMAND, handle_message))
 
     logger.info("Bot başlatılıyor...")
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    application.run_polling(allowed_updates=[Update.MESSAGE])
 
 if __name__ == '__main__':
     main()
