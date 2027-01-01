@@ -115,11 +115,11 @@ Months later, publishing the historical archive directly was blocked by tracked 
 
 ```mermaid
 flowchart LR
-  O[Original Private History<br/>45 commits] --> S[S0–S4 Minimal Manifest<br/>Sanitization]
-  S --> H[Sanitized Mapped History<br/>45 commits]
-  H --> P1[SP1.0 (#46)<br/>Runtime Boundaries]
-  P1 --> A[SP1.1 Independent Audit<br/>FAIL: 3 Blockers]
-  A --> P2[SP1.2 (#47) + SP1.3<br/>Final Security Candidate]
+  O["Original Private History<br/>45 commits"] --> S["S0-S4 Minimal Manifest<br/>Sanitization"]
+  S --> H["Sanitized Mapped History<br/>45 commits"]
+  H --> P1["SP1.0 (#46)<br/>Runtime Boundaries"]
+  P1 --> A["SP1.1 Independent Audit<br/>FAIL: 3 Blockers"]
+  A --> P2["SP1.2 (#47) + SP1.3<br/>Final Security Candidate"]
 ```
 
 ### Phase A — `S0–S4` History-Preserving Sanitization
